@@ -58,7 +58,15 @@ jobs:
             --push .
 
       - name: Update the release and Coolify tags
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          current_revision=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+          if [[ "$current_revision" != "$GITHUB_SHA" ]]; then
+            echo "A newer commit is on main. Keeping only the SHA-tagged images."
+            exit 0
+          fi
           web_version=$(node -p "require('./frontend/package.json').version")
           docker buildx imagetools create \
             --tag "$WEB_IMAGE:$web_version" \
@@ -67,8 +75,10 @@ jobs:
           docker buildx imagetools create \
             --tag "$API_IMAGE:coolify" \
             "$API_IMAGE:sha-$GITHUB_SHA"
+          echo "published=true" >> "$GITHUB_OUTPUT"
 
       - name: Request a Coolify deployment when configured
+        if: steps.release.outputs.published == 'true'
         env:
           COOLIFY_DEPLOY_WEBHOOK: ${{ secrets.COOLIFY_DEPLOY_WEBHOOK }}
           COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}

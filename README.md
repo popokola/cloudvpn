@@ -117,6 +117,8 @@ Dans **Settings → Secrets and variables → Actions** sur GitHub, ajoute `DOCK
 
 Chaque image est publiée sous `sha-<SHA complet>`. Après les deux builds, le workflow met à jour les tags `:coolify` et le tag de version du frontend, par exemple `:0.40.0`. Compose suit `:coolify` par défaut. Pour fixer une version dans Coolify, renseigne `CLOUDVPN_WEB_IMAGE_TAG` et `CLOUDVPN_API_IMAGE_TAG` avec les tags SHA voulus.
 
+Si la ressource Coolify utilise une copie de Compose saisie dans l’interface, actualise cette copie avec le fichier `compose.yaml` du dépôt.
+
 Pour déclencher automatiquement le redéploiement après la publication des deux images, ajoute aussi ces deux secrets GitHub.
 
 - `COOLIFY_DEPLOY_WEBHOOK` contient l’URL HTTPS du webhook de déploiement authentifié de la ressource Compose.
