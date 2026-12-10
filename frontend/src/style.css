@@ -428,8 +428,7 @@ fieldset { min-width: 0 }
   .history-view .intro { margin-bottom: 16px }
   .history-panel [data-slot="pagination"] { margin-inline: auto }
   .vpn-view-switch button { min-height: 36px }
-  .cosmos-stage { height: auto; min-height: clamp(285px, 55dvh, 460px) }
-  .cosmos-stage canvas { height: clamp(285px, 55dvh, 460px) }
+  .cosmos-stage { height: clamp(250px, 38dvh, 360px) }
   .cosmos-controls { bottom: auto; top: 8px; right: 0 }
   .cosmos-popup { inset: auto 0 8px; width: min(100%, 290px); max-height: 55% }
   .client-default { width: 100% }
