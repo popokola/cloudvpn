@@ -125,6 +125,8 @@ fieldset { min-width: 0 }
 .admin-nav { display: grid; gap: 3px; margin-top: 19px }
 .admin-nav p { color: var(--muted-foreground); margin: 0 10px 4px }
 .profile-popover { position: relative; margin-top: auto; min-width: 0 }
+.build-version { display: flex; flex-wrap: wrap; gap: 2px 8px; padding: 5px 7px 0; color: var(--muted-foreground); font-family: ui-monospace, monospace; font-size: .6875rem }
+[data-compact="true"] .build-version { justify-content: center; padding-inline: 0; font-size: .5625rem }
 .profile-button { display: flex; gap: 9px; align-items: center; padding: 7px }
 .avatar { display: grid; place-items: center; flex: none; width: 34px; height: 34px; background: var(--avatar); color: var(--avatar-ink); border-radius: 50%; font-weight: 650 }
 .profile-label { display: grid; flex: 1; min-width: 0 }
@@ -399,6 +401,7 @@ fieldset { min-width: 0 }
   .mobile-admin p { padding: 5px 9px; color: var(--muted-foreground); font-size: .8125rem }
   .mobile-admin [aria-current="page"] { background: var(--nav-current); font-weight: 650 }
   .profile-popover { grid-column: 2; grid-row: 1; margin: 0 }
+  .build-version { display: none }
   .profile-button { min-height: 44px; padding: 4px 7px; max-width: 170px }
   .profile-chevron { transform: translateY(-2px) rotate(135deg) }
   .avatar { width: 29px; height: 29px }

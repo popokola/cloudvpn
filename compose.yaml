@@ -1,13 +1,13 @@
 services:
   web:
-    image: docker.io/popokola/cloudvpn-web:coolify
+    image: "docker.io/popokola/cloudvpn-web:${CLOUDVPN_WEB_IMAGE_TAG:-coolify}"
     pull_policy: always
     restart: unless-stopped
     expose:
       - "80"
 
   cloudvpn:
-    image: docker.io/popokola/cloudvpn-api:coolify
+    image: "docker.io/popokola/cloudvpn-api:${CLOUDVPN_API_IMAGE_TAG:-coolify}"
     pull_policy: always
     restart: unless-stopped
     stop_grace_period: 40s

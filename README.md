@@ -109,7 +109,24 @@ L’origine CORS comprend le protocole et le domaine, sans barre oblique finale.
 
 Garde une seule instance d’API pour cette base afin qu’une seule instance traite les expirations. Si une ancienne instance utilise la même base, arrête-la avant le basculement. Conserve le volume existant si tu dois encore importer son état. Une fois l’API déployée, `https://apicloudvpn.c6x.dev/healthz` doit répondre `204`.
 
-### Construire et publier les images Docker
+### Publication automatique avec GitHub Actions
+
+Le [workflow de publication](.github/workflows/publish-images.yml) construit les images web et API pour `linux/amd64` et `linux/arm64` à chaque push sur `main`, y compris un merge. Tu peux aussi le lancer depuis l’onglet **Actions** en sélectionnant `main`.
+
+Dans **Settings → Secrets and variables → Actions** sur GitHub, ajoute `DOCKERHUB_USERNAME` et `DOCKERHUB_TOKEN`. Le token doit pouvoir pousser les images `popokola/cloudvpn-web` et `popokola/cloudvpn-api`.
+
+Chaque image est publiée sous `sha-<SHA complet>`. Après les deux builds, le workflow met à jour les tags `:coolify` et le tag de version du frontend, par exemple `:0.40.0`. Compose suit `:coolify` par défaut. Pour fixer une version dans Coolify, renseigne `CLOUDVPN_WEB_IMAGE_TAG` et `CLOUDVPN_API_IMAGE_TAG` avec les tags SHA voulus.
+
+Si la ressource Coolify utilise une copie de Compose saisie dans l’interface, actualise cette copie avec le fichier `compose.yaml` du dépôt.
+
+Pour déclencher automatiquement le redéploiement après la publication des deux images, ajoute aussi ces deux secrets GitHub.
+
+- `COOLIFY_DEPLOY_WEBHOOK` contient l’URL HTTPS du webhook de déploiement authentifié de la ressource Compose.
+- `COOLIFY_TOKEN` contient un jeton API Coolify doté de la permission de déploiement.
+
+Garde les tags `:coolify` pour suivre chaque publication et désactive le déclenchement Coolify au push Git si tu utilises le webhook GitHub Actions. Sans les deux secrets Coolify, redéploie la ressource manuellement après publication. Compare le SHA affiché sous le profil avec le commit publié pour vérifier le déploiement. [Documentation Coolify sur les webhooks de déploiement](https://coolify.io/docs/core/automation/deploy-webhooks)
+
+### Publication manuelle des images Docker
 
 Exécute les deux commandes depuis la racine du dépôt. Elles construisent les images pour `linux/amd64` et `linux/arm64`, puis les publient sur Docker Hub.
 
@@ -127,15 +144,22 @@ docker buildx build \
 
 Le Dockerfile du frontend utilise `https://apicloudvpn.c6x.dev` par défaut. Pour une autre API, ajoute `--build-arg VITE_API_ORIGIN=…` avec son origine publique.
 
+La version du frontend commence à `0.40.0`. Pour préparer une nouvelle version, mets à jour `frontend/package.json` et son fichier de verrouillage avec `npm --prefix frontend version <version> --no-git-tag-version`, puis committe les deux fichiers. Construis l’image depuis le commit à publier pour que le SHA affiché sous le profil corresponde au code embarqué.
+
 ```sh
+web_version=$(node -p "require('./frontend/package.json').version")
+web_revision=$(git rev-parse HEAD)
+
 docker buildx build \
   --builder cloudvpn-builder \
   --platform linux/amd64,linux/arm64 \
+  --build-arg VITE_BUILD_SHA="$web_revision" \
+  --tag "popokola/cloudvpn-web:$web_version" \
   --tag popokola/cloudvpn-web:coolify \
   --push ./frontend
 ```
 
-Une fois les deux images publiées, redéploie l’application Compose dans Coolify.
+Après publication manuelle, redéploie l’application Compose dans Coolify pour qu’elle récupère les images actualisées.
 
 Pour l’API Vultr, autorise l’adresse publique **de sortie du serveur Coolify** dans la liste d’accès Vultr. Vérifie la connexion depuis **Administration → Solde**.
 

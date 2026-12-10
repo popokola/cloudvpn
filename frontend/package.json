@@ -1,5 +1,6 @@
 {
   "name": "cloudvpn-frontend",
+  "version": "0.40.0",
   "private": true,
   "type": "module",
   "scripts": {
