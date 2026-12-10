@@ -5,6 +5,12 @@ services:
     restart: unless-stopped
     expose:
       - "80"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "-T", "3", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
 
   cloudvpn:
     image: "docker.io/popokola/cloudvpn-api:${CLOUDVPN_API_IMAGE_TAG:-coolify}"
