@@ -1,0 +1,86 @@
+name: Publish CloudVPN images
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: cloudvpn-publish-main
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'popokola/cloudvpn' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      WEB_IMAGE: docker.io/popokola/cloudvpn-web
+      API_IMAGE: docker.io/popokola/cloudvpn-api
+    steps:
+      - name: Check out the commit
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        run: docker buildx create --driver docker-container --use
+
+      - name: Sign in to Docker Hub
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          if [[ -z "$DOCKERHUB_USERNAME" || -z "$DOCKERHUB_TOKEN" ]]; then
+            echo "::error::Set DOCKERHUB_USERNAME and DOCKERHUB_TOKEN in GitHub Actions secrets."
+            exit 1
+          fi
+          printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
+
+      - name: Build and publish the frontend
+        run: |
+          docker buildx build --platform linux/amd64,linux/arm64 \
+            --build-arg VITE_BUILD_SHA="$GITHUB_SHA" \
+            --tag "$WEB_IMAGE:sha-$GITHUB_SHA" \
+            --push ./frontend
+
+      - name: Build and publish the API
+        run: |
+          docker buildx build --platform linux/amd64,linux/arm64 \
+            --tag "$API_IMAGE:sha-$GITHUB_SHA" \
+            --push .
+
+      - name: Update the release and Coolify tags
+        run: |
+          web_version=$(node -p "require('./frontend/package.json').version")
+          docker buildx imagetools create \
+            --tag "$WEB_IMAGE:$web_version" \
+            --tag "$WEB_IMAGE:coolify" \
+            "$WEB_IMAGE:sha-$GITHUB_SHA"
+          docker buildx imagetools create \
+            --tag "$API_IMAGE:coolify" \
+            "$API_IMAGE:sha-$GITHUB_SHA"
+
+      - name: Request a Coolify deployment when configured
+        env:
+          COOLIFY_DEPLOY_WEBHOOK: ${{ secrets.COOLIFY_DEPLOY_WEBHOOK }}
+          COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+        run: |
+          if [[ -z "$COOLIFY_DEPLOY_WEBHOOK" && -z "$COOLIFY_TOKEN" ]]; then
+            echo "Coolify webhook is not configured. Redeploy from Coolify to pull the published images."
+            exit 0
+          fi
+          if [[ -z "$COOLIFY_DEPLOY_WEBHOOK" || -z "$COOLIFY_TOKEN" ]]; then
+            echo "::error::Set both COOLIFY_DEPLOY_WEBHOOK and COOLIFY_TOKEN to enable deployments."
+            exit 1
+          fi
+          curl --request POST --proto '=https' --max-time 30 --fail --silent --show-error \
+            --output /dev/null --header "Authorization: Bearer $COOLIFY_TOKEN" \
+            --url "$COOLIFY_DEPLOY_WEBHOOK"
