@@ -15,17 +15,33 @@ const radians = Math.PI / 180;
 const range = (start, end, step) => Array.from({length: Math.floor((end - start) / step) + 1}, (_, index) => start + index * step);
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
-function sphere(latitude, longitude) {
-  const phi = latitude * radians;
-  const theta = longitude * radians;
-  return [Math.cos(phi) * Math.sin(theta), Math.sin(phi), Math.cos(phi) * Math.cos(theta)];
+const meridians = range(-165, 165, 15);
+const parallels = range(-75, 75, 15);
+const landPoints = land.rows.flatMap(([lat, ...longitudes]) => longitudes.map(lon => [lat, lon]));
+
+function mapLayout(canvas, view) {
+  const {clientWidth: width, clientHeight: height} = canvas;
+  const unit = Math.max(0, Math.min(width - 24, (height - 24) * 2)) / 360 * view.zoom;
+  const lonLimit = unit ? Math.max(0, 180 - width / (2 * unit)) : 0;
+  const latLimit = unit ? Math.max(0, 90 - height / (2 * unit)) : 0;
+  const lon = clamp(view.lon, -lonLimit, lonLimit);
+  const lat = clamp(view.lat, -latLimit, latLimit);
+  return {unit, lon, lat, cx: width / 2 - lon * unit, cy: height / 2 + lat * unit};
 }
 
-const mesh = [
-  ...range(-75, 75, 15).map(lat => range(-180, 180, 3).map(lon => sphere(lat, lon))),
-  ...range(-180, 165, 15).map(lon => range(-90, 90, 3).map(lat => sphere(lat, lon)))
-];
-const landPoints = land.rows.flatMap(([lat, ...longitudes]) => longitudes.map(lon => sphere(lat, lon)));
+function panMap(canvas, view, dx, dy) {
+  const {unit, lon, lat} = mapLayout(canvas, view);
+  if (!unit) return;
+  const next = mapLayout(canvas, {...view, lon: lon - dx / unit, lat: lat + dy / unit});
+  Object.assign(view, {lon: next.lon, lat: next.lat});
+}
+
+function zoomMap(canvas, view, factor) {
+  const {lon, lat} = mapLayout(canvas, view);
+  view.zoom = clamp(view.zoom * factor, 1, 4);
+  const next = mapLayout(canvas, {...view, lon, lat});
+  Object.assign(view, {lon: next.lon, lat: next.lat});
+}
 
 function getMarkers(sessions, locations) {
   const groups = new Map();
@@ -40,11 +56,11 @@ function getMarkers(sessions, locations) {
   }
   return [...groups.values()].map(marker => {
     const [lat, lon] = coordinates[marker.id];
-    return {...marker, lat, lon, position: sphere(lat, lon)};
+    return {...marker, lat, lon};
   });
 }
 
-function drawGlobe(canvas, view, markers, selected, twinkle = false) {
+function drawMap(canvas, view, markers, selected, twinkle = false) {
   const context = canvas.getContext('2d');
   if (!context) return [];
   const {clientWidth: width, clientHeight: height} = canvas;
@@ -58,86 +74,67 @@ function drawGlobe(canvas, view, markers, selected, twinkle = false) {
   context.clearRect(0, 0, width, height);
 
   const dark = document.documentElement.dataset.theme === 'dark';
-  const cx = width / 2;
-  const cy = height / 2;
-  const radius = Math.min(width, height) * 0.39 * view.zoom;
-  const sinLon = Math.sin(view.lon * radians);
-  const cosLon = Math.cos(view.lon * radians);
-  const sinLat = Math.sin(view.lat * radians);
-  const cosLat = Math.cos(view.lat * radians);
-
-  function project([x, y, z]) {
-    const depth = z * cosLon + x * sinLon;
-    return {
-      x: cx + radius * (x * cosLon - z * sinLon),
-      y: cy - radius * (y * cosLat - depth * sinLat),
-      depth: depth * cosLat + y * sinLat
-    };
-  }
-
-  const ocean = context.createRadialGradient(cx - radius * .25, cy - radius * .25, 0, cx, cy, radius * 1.15);
+  const {unit, cx, cy} = mapLayout(canvas, view);
+  if (!unit) return [];
+  const left = cx - 180 * unit;
+  const top = cy - 90 * unit;
+  const mapWidth = 360 * unit;
+  const mapHeight = 180 * unit;
+  const ocean = context.createLinearGradient(0, top, 0, top + mapHeight);
   ocean.addColorStop(0, dark ? '#262627' : '#fafafa');
   ocean.addColorStop(1, dark ? '#171718' : '#f0f0f0');
-  context.beginPath();
-  context.arc(cx, cy, radius, 0, Math.PI * 2);
   context.fillStyle = ocean;
-  context.fill();
+  context.fillRect(left, top, mapWidth, mapHeight);
   context.strokeStyle = dark ? '#77777a' : '#b1b1b4';
   context.lineWidth = 1;
-  context.stroke();
+  context.strokeRect(left, top, mapWidth, mapHeight);
 
   context.beginPath();
-  for (const line of mesh) {
-    let connected = false;
-    for (const point of line) {
-      const current = project(point);
-      if (current.depth < 0) {
-        connected = false;
-      } else if (connected) {
-        context.lineTo(current.x, current.y);
-      } else {
-        context.moveTo(current.x, current.y);
-        connected = true;
-      }
-    }
+  for (const lon of meridians) {
+    const x = cx + lon * unit;
+    context.moveTo(x, top);
+    context.lineTo(x, top + mapHeight);
   }
-  context.strokeStyle = dark ? 'rgba(190, 190, 190, .27)' : 'rgba(55, 55, 60, .15)';
+  for (const lat of parallels) {
+    const y = cy - lat * unit;
+    context.moveTo(left, y);
+    context.lineTo(left + mapWidth, y);
+  }
+  context.strokeStyle = dark ? 'rgba(190, 190, 190, .27)' : 'rgba(55, 55, 60, .10)';
   context.stroke();
 
   const animationTime = twinkle ? performance.now() : 0;
   const phase = animationTime / 740;
   context.fillStyle = dark ? '#dedee0' : '#35353a';
+  const size = clamp(unit * .55, .7, 1.65);
   for (let group = 0; group < 3; group++) {
     context.globalAlpha = (dark ? .56 : .54) + (dark ? .09 : .06) * Math.sin(phase + group * 2.094);
     for (let index = group; index < landPoints.length; index += 3) {
-      const current = project(landPoints[index]);
-      if (current.depth > .015) {
-        const size = dark ? 1 + current.depth * .65 : .55 + current.depth * .95;
-        context.fillRect(current.x - size / 2, current.y - size / 2, size, size);
-      }
+      const [lat, lon] = landPoints[index];
+      context.fillRect(cx + lon * unit - size / 2, cy - lat * unit - size / 2, size, size);
     }
   }
   context.globalAlpha = 1;
 
-  return markers.flatMap(marker => {
-    const current = project(marker.position);
-    if (current.depth < 0) return [];
+  return markers.map(marker => {
+    const x = cx + marker.lon * unit;
+    const y = cy - marker.lat * unit;
     const active = marker.id === selected;
     const pulse = twinkle ? (1 - Math.cos(animationTime / 270 + marker.lon * radians)) / 2 : 0;
     context.beginPath();
-    context.arc(current.x, current.y, (active ? 12 : 9) + pulse * 8, 0, Math.PI * 2);
+    context.arc(x, y, (active ? 12 : 9) + pulse * 8, 0, Math.PI * 2);
     context.fillStyle = dark ? '#3fe397' : '#209963';
     context.globalAlpha = .23 - pulse * .16;
     context.fill();
     context.globalAlpha = 1;
     context.beginPath();
-    context.arc(current.x, current.y, active ? 5 : 4, 0, Math.PI * 2);
+    context.arc(x, y, active ? 5 : 4, 0, Math.PI * 2);
     context.fillStyle = dark ? '#68ffae' : '#168254';
     context.shadowColor = '#68ffae';
     context.shadowBlur = 12;
     context.fill();
     context.shadowBlur = 0;
-    return [{...current, marker}];
+    return {x, y, marker};
   });
 }
 
@@ -148,18 +145,13 @@ export default function Cosmos({sessions, locations, onDetails}) {
   const opened = markers.find(marker => marker.id === openedId);
   const selected = markers.find(marker => marker.id === selectedId) || markers[0];
   const canvas = useRef(null);
-  const centered = useRef(Boolean(selected));
-  const view = useRef({lat: selected?.lat ?? 24, lon: selected?.lon ?? 4, zoom: 1});
+  const view = useRef({lat: 0, lon: 0, zoom: 1});
   const pointers = useRef(new Map());
   const dragged = useRef(false);
   const render = useRef(() => {});
 
   useEffect(() => {
     const element = canvas.current;
-    if (!centered.current && selected) {
-      Object.assign(view.current, {lat: selected.lat, lon: selected.lon});
-      centered.current = true;
-    }
     let frame;
     let timer;
     const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -172,13 +164,13 @@ export default function Cosmos({sessions, locations, onDetails}) {
       if (frame !== undefined) return;
       frame = requestAnimationFrame(() => {
         frame = undefined;
-        drawGlobe(element, view.current, markers, selected?.id, !reduceMotion.matches);
+        drawMap(element, view.current, markers, selected?.id, !reduceMotion.matches);
       });
     }
     function wheel(event) {
       event.preventDefault();
       const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? element.clientHeight : 1);
-      view.current.zoom = clamp(view.current.zoom * Math.exp(-delta * .0014), .75, 1.65);
+      zoomMap(element, view.current, Math.exp(-delta * .0014));
       schedule();
     }
 
@@ -208,7 +200,7 @@ export default function Cosmos({sessions, locations, onDetails}) {
   }
 
   function zoomBy(factor) {
-    view.current.zoom = clamp(view.current.zoom * factor, .75, 1.65);
+    zoomMap(canvas.current, view.current, factor);
     render.current();
   }
 
@@ -229,9 +221,7 @@ export default function Cosmos({sessions, locations, onDetails}) {
     const dy = point[1] - previous[1];
     if (!dx && !dy) return;
     dragged.current = true;
-    const sensitivity = 135 / (Math.min(event.currentTarget.clientWidth, event.currentTarget.clientHeight) * view.current.zoom);
-    view.current.lon -= dx * sensitivity;
-    view.current.lat = clamp(view.current.lat + dy * sensitivity, -89, 89);
+    panMap(event.currentTarget, view.current, dx, dy);
     render.current();
   }
 
@@ -239,14 +229,22 @@ export default function Cosmos({sessions, locations, onDetails}) {
     if (!pointers.current.delete(event.pointerId) || cancelled || dragged.current || pointers.current.size) return;
     const element = event.currentTarget;
     const bounds = element.getBoundingClientRect();
-    const points = drawGlobe(element, view.current, markers, selected?.id);
-    const hit = points.find(point => Math.hypot(point.x - event.clientX + bounds.left, point.y - event.clientY + bounds.top) <= 16);
+    const points = drawMap(element, view.current, markers, selected?.id);
+    let hit;
+    let nearest = 16;
+    for (const point of points) {
+      const distance = Math.hypot(point.x - event.clientX + bounds.left, point.y - event.clientY + bounds.top);
+      if (distance < nearest) {
+        hit = point;
+        nearest = distance;
+      }
+    }
     if (hit) focusMarker(hit.marker);
   }
 
-  return <Card className="cosmos" aria-label="Globe des VPN">
+  return <Card className="cosmos" aria-label="Carte mondiale des VPN">
     <div className="cosmos-stage">
-      <canvas ref={canvas} tabIndex={0} aria-label="Globe interactif" aria-describedby="cosmos-help"
+      <canvas ref={canvas} tabIndex={0} aria-label="Carte interactive" aria-describedby="cosmos-help"
         onPointerDown={event => {
           if (event.button !== 0 || pointers.current.size >= 2) return;
           event.preventDefault();
@@ -258,11 +256,10 @@ export default function Cosmos({sessions, locations, onDetails}) {
         onPointerCancel={event => stopPointer(event, true)}
         onLostPointerCapture={event => pointers.current.delete(event.pointerId)}
         onKeyDown={event => {
-          const direction = {ArrowLeft: [-8, 0], ArrowRight: [8, 0], ArrowUp: [0, 8], ArrowDown: [0, -8]}[event.key];
+          const direction = {ArrowLeft: [40, 0], ArrowRight: [-40, 0], ArrowUp: [0, 40], ArrowDown: [0, -40]}[event.key];
           if (direction) {
             event.preventDefault();
-            view.current.lon += direction[0];
-            view.current.lat = clamp(view.current.lat + direction[1], -89, 89);
+            panMap(event.currentTarget, view.current, ...direction);
             render.current();
           }
         }}/>
@@ -286,13 +283,13 @@ export default function Cosmos({sessions, locations, onDetails}) {
           </div>;
         })}
       </Card>}
-      <div className="cosmos-controls" role="group" aria-label="Zoom du globe">
-        <Button onClick={() => zoomBy(1.16)} aria-label="Agrandir le globe">+</Button>
-        <Button onClick={() => zoomBy(1 / 1.16)} aria-label="Réduire le globe">−</Button>
+      <div className="cosmos-controls" role="group" aria-label="Zoom de la carte">
+        <Button onClick={() => zoomBy(1.16)} aria-label="Agrandir la carte">+</Button>
+        <Button onClick={() => zoomBy(1 / 1.16)} aria-label="Réduire la carte">−</Button>
       </div>
     </div>
     <div className="cosmos-footer">
-      <p className="muted" id="cosmos-help">Fais glisser le globe ou utilise les flèches. Zoome avec la molette, deux doigts ou les boutons.</p>
+      <p className="muted" id="cosmos-help">Zoome avec la molette, deux doigts ou les boutons. Une fois la carte agrandie, déplace-la en la faisant glisser ou avec les flèches.</p>
       {markers.length ? <div className="cosmos-locations" aria-label="Emplacements des serveurs">
         {markers.map(marker => <Button key={marker.id} aria-pressed={marker.id === selected?.id} onClick={() => focusMarker(marker)}>
           <span className="cosmos-dot" aria-hidden="true"/>{marker.city}{marker.sessions.length > 1 && ' · ' + marker.sessions.length}
