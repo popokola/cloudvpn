@@ -15,9 +15,19 @@ const radians = Math.PI / 180;
 const range = (start, end, step) => Array.from({length: Math.floor((end - start) / step) + 1}, (_, index) => start + index * step);
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
-const meridians = range(-165, 165, 15);
-const parallels = range(-75, 75, 15);
+function sphere(latitude, longitude) {
+  const phi = latitude * radians;
+  const theta = longitude * radians;
+  return [Math.cos(phi) * Math.sin(theta), Math.sin(phi), Math.cos(phi) * Math.cos(theta)];
+}
+
+const globeMesh = [
+  ...range(-75, 75, 15).map(lat => range(-180, 180, 3).map(lon => sphere(lat, lon))),
+  ...range(-180, 165, 15).map(lon => range(-90, 90, 3).map(lat => sphere(lat, lon)))
+];
 const landPoints = land.rows.flatMap(([lat, ...longitudes]) => longitudes.map(lon => [lat, lon]));
+const globePoints = landPoints.map(([lat, lon]) => sphere(lat, lon));
+const mobileQuery = '(max-width: 640px)';
 
 function mapLayout(canvas, view) {
   const {clientWidth: width, clientHeight: height} = canvas;
@@ -60,7 +70,69 @@ function getMarkers(sessions, locations) {
   });
 }
 
-function drawMap(canvas, view, markers, selected, twinkle = false) {
+function panGlobe(canvas, view, dx, dy) {
+  const size = Math.min(canvas.clientWidth, canvas.clientHeight);
+  if (!size) return;
+  const sensitivity = 135 / (size * view.zoom);
+  view.lon -= dx * sensitivity;
+  view.lat = clamp(view.lat + dy * sensitivity, -89, 89);
+}
+
+function zoomGlobe(_canvas, view, factor) {
+  view.zoom = clamp(view.zoom * factor, .75, 1.65);
+}
+
+function globeProjection(context, width, height, view, dark) {
+  const cx = width / 2;
+  const cy = height / 2;
+  const radius = Math.min(width, height) * 0.39 * view.zoom;
+  const sinLon = Math.sin(view.lon * radians);
+  const cosLon = Math.cos(view.lon * radians);
+  const sinLat = Math.sin(view.lat * radians);
+  const cosLat = Math.cos(view.lat * radians);
+
+  function project([x, y, z]) {
+    const depth = z * cosLon + x * sinLon;
+    return {
+      x: cx + radius * (x * cosLon - z * sinLon),
+      y: cy - radius * (y * cosLat - depth * sinLat),
+      depth: depth * cosLat + y * sinLat
+    };
+  }
+
+  const ocean = context.createRadialGradient(cx - radius * .25, cy - radius * .25, 0, cx, cy, radius * 1.15);
+  ocean.addColorStop(0, dark ? '#262627' : '#fafafa');
+  ocean.addColorStop(1, dark ? '#171718' : '#f0f0f0');
+  context.beginPath();
+  context.arc(cx, cy, radius, 0, Math.PI * 2);
+  context.fillStyle = ocean;
+  context.fill();
+  context.strokeStyle = dark ? '#77777a' : '#b1b1b4';
+  context.lineWidth = 1;
+  context.stroke();
+
+  context.beginPath();
+  for (const line of globeMesh) {
+    let connected = false;
+    for (const point of line) {
+      const current = project(point);
+      if (current.depth < 0) {
+        connected = false;
+      } else if (connected) {
+        context.lineTo(current.x, current.y);
+      } else {
+        context.moveTo(current.x, current.y);
+        connected = true;
+      }
+    }
+  }
+  context.strokeStyle = dark ? 'rgba(190, 190, 190, .27)' : 'rgba(55, 55, 60, .15)';
+  context.stroke();
+
+  return project;
+}
+
+function drawCosmos(canvas, view, markers, selected, globe, twinkle = false) {
   const context = canvas.getContext('2d');
   if (!context) return [];
   const {clientWidth: width, clientHeight: height} = canvas;
@@ -74,51 +146,35 @@ function drawMap(canvas, view, markers, selected, twinkle = false) {
   context.clearRect(0, 0, width, height);
 
   const dark = document.documentElement.dataset.theme === 'dark';
+  const projectGlobe = globe ? globeProjection(context, width, height, view, dark) : null;
   const {unit, cx, cy} = mapLayout(canvas, view);
-  if (!unit) return [];
-  const left = cx - 180 * unit;
-  const top = cy - 90 * unit;
-  const mapWidth = 360 * unit;
-  const mapHeight = 180 * unit;
-  const ocean = context.createLinearGradient(0, top, 0, top + mapHeight);
-  ocean.addColorStop(0, dark ? '#262627' : '#fafafa');
-  ocean.addColorStop(1, dark ? '#171718' : '#f0f0f0');
-  context.fillStyle = ocean;
-  context.fillRect(left, top, mapWidth, mapHeight);
-  context.strokeStyle = dark ? '#77777a' : '#b1b1b4';
-  context.lineWidth = 1;
-  context.strokeRect(left, top, mapWidth, mapHeight);
-
-  context.beginPath();
-  for (const lon of meridians) {
-    const x = cx + lon * unit;
-    context.moveTo(x, top);
-    context.lineTo(x, top + mapHeight);
-  }
-  for (const lat of parallels) {
-    const y = cy - lat * unit;
-    context.moveTo(left, y);
-    context.lineTo(left + mapWidth, y);
-  }
-  context.strokeStyle = dark ? 'rgba(190, 190, 190, .27)' : 'rgba(55, 55, 60, .10)';
-  context.stroke();
+  if (!globe && !unit) return [];
 
   const animationTime = twinkle ? performance.now() : 0;
   const phase = animationTime / 740;
   context.fillStyle = dark ? '#dedee0' : '#35353a';
-  const size = clamp(unit * .55, .7, 1.65);
+  const mapDotSize = clamp(unit * .55, .7, 1.65);
   for (let group = 0; group < 3; group++) {
     context.globalAlpha = (dark ? .56 : .54) + (dark ? .09 : .06) * Math.sin(phase + group * 2.094);
     for (let index = group; index < landPoints.length; index += 3) {
-      const [lat, lon] = landPoints[index];
-      context.fillRect(cx + lon * unit - size / 2, cy - lat * unit - size / 2, size, size);
+      if (projectGlobe) {
+        const {x, y, depth} = projectGlobe(globePoints[index]);
+        if (depth <= .015) continue;
+        const size = dark ? 1 + depth * .65 : .55 + depth * .95;
+        context.fillRect(x - size / 2, y - size / 2, size, size);
+      } else {
+        const [lat, lon] = landPoints[index];
+        context.fillRect(cx + lon * unit - mapDotSize / 2, cy - lat * unit - mapDotSize / 2, mapDotSize, mapDotSize);
+      }
     }
   }
   context.globalAlpha = 1;
 
-  return markers.map(marker => {
-    const x = cx + marker.lon * unit;
-    const y = cy - marker.lat * unit;
+  return markers.flatMap(marker => {
+    const {x, y, depth} = projectGlobe
+      ? projectGlobe(sphere(marker.lat, marker.lon))
+      : {x: cx + marker.lon * unit, y: cy - marker.lat * unit, depth: 1};
+    if (depth < 0) return [];
     const active = marker.id === selected;
     const pulse = twinkle ? (1 - Math.cos(animationTime / 270 + marker.lon * radians)) / 2 : 0;
     context.beginPath();
@@ -134,7 +190,7 @@ function drawMap(canvas, view, markers, selected, twinkle = false) {
     context.shadowBlur = 12;
     context.fill();
     context.shadowBlur = 0;
-    return {x, y, marker};
+    return [{x, y, marker}];
   });
 }
 
@@ -145,10 +201,25 @@ export default function Cosmos({sessions, locations, onDetails}) {
   const opened = markers.find(marker => marker.id === openedId);
   const selected = markers.find(marker => marker.id === selectedId) || markers[0];
   const canvas = useRef(null);
-  const view = useRef({lat: 0, lon: 0, zoom: 1});
+  const [globe, setGlobe] = useState(() => matchMedia(mobileQuery).matches);
+  const mapView = useRef({lat: 0, lon: 0, zoom: 1});
+  const globeView = useRef({lat: selected?.lat ?? 24, lon: selected?.lon ?? 4, zoom: 1});
+  const view = globe ? globeView : mapView;
+  const pan = globe ? panGlobe : panMap;
+  const zoom = globe ? zoomGlobe : zoomMap;
   const pointers = useRef(new Map());
   const dragged = useRef(false);
   const render = useRef(() => {});
+
+  useEffect(() => {
+    const media = matchMedia(mobileQuery);
+    function update() {
+      setGlobe(media.matches);
+    }
+    media.addEventListener('change', update);
+    update();
+    return () => media.removeEventListener('change', update);
+  }, []);
 
   useEffect(() => {
     const element = canvas.current;
@@ -164,13 +235,13 @@ export default function Cosmos({sessions, locations, onDetails}) {
       if (frame !== undefined) return;
       frame = requestAnimationFrame(() => {
         frame = undefined;
-        drawMap(element, view.current, markers, selected?.id, !reduceMotion.matches);
+        drawCosmos(element, view.current, markers, selected?.id, globe, !reduceMotion.matches);
       });
     }
     function wheel(event) {
       event.preventDefault();
       const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? element.clientHeight : 1);
-      zoomMap(element, view.current, Math.exp(-delta * .0014));
+      zoom(element, view.current, Math.exp(-delta * .0014));
       schedule();
     }
 
@@ -190,7 +261,7 @@ export default function Cosmos({sessions, locations, onDetails}) {
       element.removeEventListener('wheel', wheel);
       cancelAnimationFrame(frame);
     };
-  }, [markers, selected]);
+  }, [globe, markers, selected, view, zoom]);
 
   function focusMarker(marker) {
     setSelectedId(marker.id);
@@ -200,7 +271,7 @@ export default function Cosmos({sessions, locations, onDetails}) {
   }
 
   function zoomBy(factor) {
-    zoomMap(canvas.current, view.current, factor);
+    zoom(canvas.current, view.current, factor);
     render.current();
   }
 
@@ -221,7 +292,7 @@ export default function Cosmos({sessions, locations, onDetails}) {
     const dy = point[1] - previous[1];
     if (!dx && !dy) return;
     dragged.current = true;
-    panMap(event.currentTarget, view.current, dx, dy);
+    pan(event.currentTarget, view.current, dx, dy);
     render.current();
   }
 
@@ -229,7 +300,7 @@ export default function Cosmos({sessions, locations, onDetails}) {
     if (!pointers.current.delete(event.pointerId) || cancelled || dragged.current || pointers.current.size) return;
     const element = event.currentTarget;
     const bounds = element.getBoundingClientRect();
-    const points = drawMap(element, view.current, markers, selected?.id);
+    const points = drawCosmos(element, view.current, markers, selected?.id, globe);
     let hit;
     let nearest = 16;
     for (const point of points) {
@@ -242,9 +313,9 @@ export default function Cosmos({sessions, locations, onDetails}) {
     if (hit) focusMarker(hit.marker);
   }
 
-  return <Card className="cosmos" aria-label="Carte mondiale des VPN">
+  return <Card className="cosmos" aria-label={globe ? 'Globe des VPN' : 'Carte mondiale des VPN'}>
     <div className="cosmos-stage">
-      <canvas ref={canvas} tabIndex={0} aria-label="Carte interactive" aria-describedby="cosmos-help"
+      <canvas ref={canvas} tabIndex={0} aria-label={globe ? 'Globe interactif' : 'Carte interactive'} aria-describedby="cosmos-help"
         onPointerDown={event => {
           if (event.button !== 0 || pointers.current.size >= 2) return;
           event.preventDefault();
@@ -259,7 +330,7 @@ export default function Cosmos({sessions, locations, onDetails}) {
           const direction = {ArrowLeft: [40, 0], ArrowRight: [-40, 0], ArrowUp: [0, 40], ArrowDown: [0, -40]}[event.key];
           if (direction) {
             event.preventDefault();
-            panMap(event.currentTarget, view.current, ...direction);
+            pan(event.currentTarget, view.current, ...direction);
             render.current();
           }
         }}/>
@@ -283,13 +354,15 @@ export default function Cosmos({sessions, locations, onDetails}) {
           </div>;
         })}
       </Card>}
-      <div className="cosmos-controls" role="group" aria-label="Zoom de la carte">
-        <Button onClick={() => zoomBy(1.16)} aria-label="Agrandir la carte">+</Button>
-        <Button onClick={() => zoomBy(1 / 1.16)} aria-label="Réduire la carte">−</Button>
+      <div className="cosmos-controls" role="group" aria-label={globe ? 'Zoom du globe' : 'Zoom de la carte'}>
+        <Button onClick={() => zoomBy(1.16)} aria-label={globe ? 'Agrandir le globe' : 'Agrandir la carte'}>+</Button>
+        <Button onClick={() => zoomBy(1 / 1.16)} aria-label={globe ? 'Réduire le globe' : 'Réduire la carte'}>−</Button>
       </div>
     </div>
     <div className="cosmos-footer">
-      <p className="muted" id="cosmos-help">Zoome avec la molette, deux doigts ou les boutons. Une fois la carte agrandie, déplace-la en la faisant glisser ou avec les flèches.</p>
+      <p className="muted" id="cosmos-help">{globe
+        ? 'Fais tourner le globe en le faisant glisser ou avec les flèches. Zoome avec deux doigts, la molette ou les boutons.'
+        : 'Zoome avec la molette, deux doigts ou les boutons. Une fois la carte agrandie, déplace-la en la faisant glisser ou avec les flèches.'}</p>
       {markers.length ? <div className="cosmos-locations" aria-label="Emplacements des serveurs">
         {markers.map(marker => <Button key={marker.id} aria-pressed={marker.id === selected?.id} onClick={() => focusMarker(marker)}>
           <span className="cosmos-dot" aria-hidden="true"/>{marker.city}{marker.sessions.length > 1 && ' · ' + marker.sessions.length}
