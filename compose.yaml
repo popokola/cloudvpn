@@ -13,6 +13,12 @@ services:
     stop_grace_period: 40s
     expose:
       - "8080"
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/cloudvpn", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      start_period: 45s
+      retries: 3
     environment:
       CLOUDVPN_ADDR: "0.0.0.0:8080"
       CLOUDVPN_DIR: /data/cloudvpn
