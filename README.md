@@ -127,15 +127,22 @@ docker buildx build \
 
 Le Dockerfile du frontend utilise `https://apicloudvpn.c6x.dev` par défaut. Pour une autre API, ajoute `--build-arg VITE_API_ORIGIN=…` avec son origine publique.
 
+La version du frontend commence à `0.40.0`. Pour préparer une nouvelle version, mets à jour `frontend/package.json` et son fichier de verrouillage avec `npm --prefix frontend version <version> --no-git-tag-version`, puis committe les deux fichiers. Construis l’image depuis le commit à publier pour que le SHA affiché sous le profil corresponde au code embarqué.
+
 ```sh
+web_version=$(node -p "require('./frontend/package.json').version")
+web_revision=$(git rev-parse HEAD)
+
 docker buildx build \
   --builder cloudvpn-builder \
   --platform linux/amd64,linux/arm64 \
+  --build-arg VITE_BUILD_SHA="$web_revision" \
+  --tag "popokola/cloudvpn-web:$web_version" \
   --tag popokola/cloudvpn-web:coolify \
   --push ./frontend
 ```
 
-Une fois les deux images publiées, redéploie l’application Compose dans Coolify.
+Après publication, redéploie l’application Compose dans Coolify pour qu’elle récupère l’image `:coolify` actualisée. Vérifie ensuite la version et le SHA sous le profil dans le panneau latéral. Une fusion sur GitHub seule ne publie pas l’image Docker.
 
 Pour l’API Vultr, autorise l’adresse publique **de sortie du serveur Coolify** dans la liste d’accès Vultr. Vérifie la connexion depuis **Administration → Solde**.
 

@@ -105,6 +105,10 @@ function Sidebar({account, view, theme, setTheme, onLogout, loggingOut, compact,
           }}>Se déconnecter</button>
       </>}
     </Popover>
+    <p className="build-version">
+      <span>v{__APP_VERSION__}</span>
+      <span>{__BUILD_SHA__ || 'SHA inconnu'}</span>
+    </p>
   </aside>;
 }
 
