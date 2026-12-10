@@ -1,0 +1,28 @@
+# Configuration locale et données CloudVPN
+.env
+.env.*
+!.env.example
+!.env.coolify.example
+/state/
+*.key
+*.pem
+*.p12
+*.mobileprovision
+
+# Dépendances et caches
+node_modules/
+.pnpm-store/
+__pycache__/
+*.pyc
+.DS_Store
+
+# Builds
+/cloudvpn
+/frontend/dist/
+/clients/desktop/dist/
+/clients/desktop/release/
+/clients/apple/build/
+/clients/apple/*.xcodeproj/
+/clients/apple/Host/*.entitlements
+/clients/apple/Tunnel/*.entitlements
+/clients/apple/Tunnel/Info.plist

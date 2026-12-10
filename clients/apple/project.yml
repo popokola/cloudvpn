@@ -1,0 +1,65 @@
+name: CloudVPNTunnel
+options:
+  deploymentTarget:
+    macOS: '14.0'
+packages:
+  WireGuardKit:
+    path: build/dependencies/wireguard-apple
+settings:
+  base:
+    SWIFT_VERSION: '5.0'
+    MARKETING_VERSION: '0.1.0'
+    CURRENT_PROJECT_VERSION: '1'
+    CODE_SIGN_STYLE: Automatic
+    CODE_SIGN_IDENTITY: Apple Development
+targets:
+  CloudVPNTunnel:
+    type: application
+    platform: macOS
+    sources:
+      - Host
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.c6x.cloudvpn.tunnelhost
+        ENABLE_HARDENED_RUNTIME: YES
+        INFOPLIST_KEY_LSUIElement: YES
+        GENERATE_INFOPLIST_FILE: YES
+    entitlements:
+      path: Host/CloudVPNTunnel.entitlements
+      properties:
+        com.apple.developer.networking.networkextension:
+          - packet-tunnel-provider
+    dependencies:
+      - target: PacketTunnel
+        embed: true
+  PacketTunnel:
+    type: app-extension
+    platform: macOS
+    sources:
+      - Tunnel
+    info:
+      path: Tunnel/Info.plist
+      properties:
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.networkextension.packet-tunnel
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).PacketTunnelProvider
+    entitlements:
+      path: Tunnel/PacketTunnel.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
+        com.apple.developer.networking.networkextension:
+          - packet-tunnel-provider
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.c6x.cloudvpn.tunnelhost.packet-tunnel
+        APPLICATION_EXTENSION_API_ONLY: YES
+        ENABLE_HARDENED_RUNTIME: YES
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        LIBRARY_SEARCH_PATHS: $(BUILT_PRODUCTS_DIR)
+    dependencies:
+      - package: WireGuardKit
+    preBuildScripts:
+      - name: Compiler WireGuard pour macOS
+        script: /bin/bash "$SRCROOT/build-wireguard.sh"
+        basedOnDependencyAnalysis: false

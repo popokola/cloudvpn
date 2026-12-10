@@ -1,0 +1,263 @@
+import {lazy, Suspense, useLayoutEffect, useRef, useState} from 'react';
+import {api, apiURL} from './state';
+import {date, flag, providerNames, useMutation} from './pages';
+import {Badge, Button, ButtonGroup, Card, Feedback, Input} from './ui';
+import {vpnStatus} from './vpn-status';
+
+const Cosmos = lazy(() => import('./cosmos'));
+
+function SessionCard({session, location, macImport, reload, admin}) {
+  const opening = useMutation();
+  const deletion = useMutation();
+  const membership = useMutation();
+  const diagnostic = useMutation();
+  const [checkMessage, setCheckMessage] = useState('');
+  const [assigning, setAssigning] = useState(false);
+  const addClientButton = useRef(null);
+  const clientEmail = useRef(null);
+  const assignmentID = 'assign-' + session.name;
+
+  function cancelAssignment() {
+    setAssigning(false);
+    addClientButton.current?.focus();
+  }
+  const [notice, setNotice] = useState('');
+  const [downloaded, setDownloaded] = useState(false);
+  const [qr, setQR] = useState(false);
+  const [qrError, setQRError] = useState(false);
+  const path = '/sessions/' + encodeURIComponent(session.name);
+  const shared = session.shared;
+  const [label, tone] = vpnStatus(session);
+  const hasSpace = shared?.ready && shared.used < shared.capacity;
+  const canCheck = admin && shared?.can_check && !shared.ready;
+  const startupHint = {
+    'waiting-ip': 'CloudVPN vérifie régulièrement si le fournisseur a attribué une adresse IP.',
+    'waiting-agent': 'Le VPS a une adresse IP. CloudVPN attend le premier contact de l’agent WireGuard.',
+    'agent-timeout': 'Le VPS a une adresse IP, mais l’agent n’a pas contacté l’API. Consulte les journaux de démarrage du VPS.',
+    'agent-offline': 'L’agent WireGuard ne répond plus. Les vérifications continuent automatiquement.'
+  }[shared?.phase];
+
+  function checkServer() {
+    setCheckMessage('');
+    diagnostic.run(async () => {
+      const current = await api(path + '/diagnostic');
+      setCheckMessage(current.agent_ready ? 'Le VPS et son agent sont prêts.'
+        : current.provider_ip_available ? 'Le fournisseur confirme l’adresse IP. L’agent WireGuard ne répond pas encore.'
+          : 'Le fournisseur n’a pas encore attribué d’adresse IP.');
+      reload();
+    });
+  }
+
+  function join(email) {
+    membership.run(async () => {
+      await api(path + '/join', {method: 'POST', body: email ? {email} : {}});
+      setAssigning(false);
+      reload();
+    }, email ? 'Place attribuée.' : 'Place réservée. Ton profil est en cours de synchronisation.');
+  }
+
+  function leave(slot, ref, message) {
+    if (!confirm(message)) return;
+    membership.run(async () => {
+      await api(path + '/peers/' + slot, {method: 'DELETE', body: {ref}});
+      reload();
+    }, 'Place libérée.');
+  }
+  const rejected = session.status === 'create-rejected';
+  const details = [session.owner, session.ip,
+    session.created_at && 'Créé le ' + date.format(new Date(session.created_at)),
+    'Expire le ' + date.format(new Date(session.expires))].filter(Boolean);
+  if (session.ping_ms) details.push(session.ping_ms.toFixed(1) + ' ms mesurées');
+
+  return <Card className="panel session-card" id={'vpn-' + session.name} tabIndex={-1}>
+    <div className="session-head">
+      <h2 className="session-destination">
+        {location && <span className="flag" aria-hidden="true">{flag(location.Country)}</span>}
+        {session.destination} · {providerNames[session.provider]}
+      </h2>
+      <div className="session-badges">
+        {admin && !shared && <Badge>VPN individuel</Badge>}
+        <Badge tone={tone}>{label}</Badge>
+      </div>
+    </div>
+    <p className="muted">{details.join(' · ')}</p>
+    {shared && <div className="shared-details">
+      <strong>{shared.used}/{shared.capacity} places occupées</strong>
+      <span className="muted">{shared.rate_mbps} Mbit/s max. par client</span>
+    </div>}
+    {admin && shared?.peers?.length > 0 && <ul className="shared-peers" aria-label="Clients de ce VPN">
+      {shared.peers.map(peer => <li key={peer.ref}>
+        <span>{peer.email}</span>
+        <Button variant="ghost" disabled={membership.pending || session.busy}
+          aria-label={'Libérer la place de ' + peer.email}
+          onClick={() => leave(peer.slot, peer.ref, 'Retirer ' + peer.email + ' de ce VPN et désactiver son profil ?')}>Libérer</Button>
+      </li>)}
+    </ul>}
+    <Feedback message={session.error} error/>
+    {canCheck && <p className="hint">{startupHint}</p>}
+    {canCheck && <Feedback message={checkMessage}/>}
+    {canCheck && <Feedback {...diagnostic.notice}/>}
+    <div className="session-actions">
+      {canCheck && <Button disabled={diagnostic.pending} onClick={checkServer}>
+        {diagnostic.pending ? 'Vérification…' : 'Vérifier le serveur'}
+      </Button>}
+      {shared && !shared.my_slot && hasSpace && <Button variant="primary" disabled={membership.pending}
+        onClick={() => join()}>{membership.pending ? 'Demande en cours…' : 'Créer mon profil'}</Button>}
+      {admin && shared && <Button ref={addClientButton} aria-expanded={assigning && hasSpace}
+        aria-controls={assigning && hasSpace ? assignmentID : undefined} disabled={!hasSpace || membership.pending}
+        onClick={() => {
+          if (assigning) clientEmail.current?.focus();
+          else setAssigning(true);
+        }}>Ajouter un client</Button>}
+      {shared?.my_slot && !admin && <Button variant="danger" disabled={membership.pending || session.busy}
+        onClick={() => leave(shared.my_slot, shared.my_ref, 'Libérer ta place et désactiver ton profil VPN ?')}>Libérer ma place</Button>}
+      {session.profile && <>
+        <Button asChild variant="primary"><a href={apiURL(path + '/config')} download={session.profile} onClick={() => {
+          setDownloaded(true);
+          setNotice(macImport
+            ? 'Une fois le profil téléchargé, clique sur « Importer dans WireGuard ».'
+            : 'Ouvre WireGuard, choisis l’import depuis un fichier et sélectionne le profil .conf téléchargé.');
+        }}>Télécharger le profil</a></Button>
+        {macImport && <Button disabled={!downloaded || session.busy || opening.pending} onClick={() => opening.run(async () => {
+          const result = await api(path + '/open-mac', {method: 'POST'});
+          setNotice(result.prepared
+            ? 'Confirme l’import dans WireGuard, puis active le tunnel.'
+            : 'Dans WireGuard, utilise ⌘O et sélectionne le profil téléchargé.');
+        })}>{opening.pending ? 'Ouverture…' : 'Importer dans WireGuard'}</Button>}
+        <Button aria-expanded={qr} onClick={() => {
+          setQRError(false);
+          setQR(value => !value);
+        }}>{qr ? 'Masquer le QR privé' : 'Afficher le QR privé'}</Button>
+      </>}
+      {(!shared || admin) && <Button variant={rejected ? 'outline' : 'danger'}
+        disabled={session.busy || session.status === 'deleting' || deletion.pending}
+        onClick={() => {
+          if (!rejected && !confirm(shared ? 'Supprimer ce VPS et désactiver tous ses profils VPN ?' : 'Supprimer ce VPS et désactiver son profil VPN ?')) return;
+          deletion.run(async () => {
+            await api(path, {method: 'DELETE'});
+            reload();
+          });
+        }}>{rejected ? 'Fermer' : 'Supprimer le VPS'}</Button>}
+    </div>
+    {assigning && hasSpace && <form className="fields shared-assignment" id={assignmentID}
+      aria-labelledby={assignmentID + '-title'} onKeyDown={event => {
+        if (event.key === 'Escape' && !membership.pending) {
+          event.preventDefault();
+          cancelAssignment();
+        }
+      }} onSubmit={event => {
+        event.preventDefault();
+        if (!membership.pending) join(String(new FormData(event.currentTarget).get('email')).trim());
+      }}>
+      <h3 id={assignmentID + '-title'}>Attribuer une place</h3>
+      <label>E-mail du client
+        <Input ref={clientEmail} autoFocus name="email" type="email" maxLength="254" required/>
+      </label>
+      <div className="shared-assignment-actions">
+        <Button type="submit" variant="primary" disabled={membership.pending}>
+          {membership.pending ? 'Attribution…' : 'Attribuer le profil'}
+        </Button>
+        <Button onClick={cancelAssignment} disabled={membership.pending}>Annuler</Button>
+      </div>
+      <a className="admin-back" href="#account-new">Créer un compte client</a>
+    </form>}
+    {shared?.my_slot && !session.profile && <p className="hint" role="status">
+      {shared.ready ? 'Ton profil est en cours de synchronisation.' : 'Ton profil sera disponible quand le serveur sera prêt.'}
+    </p>}
+    <Feedback {...membership.notice}/>
+    <Feedback message={notice}/>
+    <Feedback {...opening.notice}/>
+    <Feedback {...deletion.notice}/>
+    {session.profile && qr && <div className="session-qr">
+      {qrError
+        ? <Feedback message="Le QR est indisponible." error/>
+        : <><img src={apiURL(path + '/qr')} crossOrigin="use-credentials" alt="QR WireGuard privé" onError={() => setQRError(true)}/>
+          <p className="hint">Ce QR contient une clé privée.</p></>}
+    </div>}
+  </Card>;
+}
+
+function ClientSettings({defaultRate, saveDefaultRate, sharedAvailable, hasShared}) {
+  const update = useMutation();
+
+  return <Card className="panel client-settings" aria-labelledby="client-settings-title">
+    <div>
+      <h2 id="client-settings-title">Clients VPN</h2>
+      <p className="muted">{hasShared
+        ? 'Ajoute des clients sur les VPS partagés dans la liste ci-dessous.'
+        : 'Les VPN individuels ont un seul profil. Crée un VPS partagé pour attribuer jusqu’à cinq profils.'}</p>
+      {sharedAvailable
+        ? <Button asChild className="client-settings-link"><a href="#create">Créer un VPS partagé</a></Button>
+        : <p className="hint">La création d’un VPS partagé nécessite une API CloudVPN publique en HTTPS.</p>}
+    </div>
+    <form className="client-default" onSubmit={event => {
+      event.preventDefault();
+      const rate = Number(new FormData(event.currentTarget).get('rate'));
+      update.run(() => saveDefaultRate(rate), 'Débit par défaut enregistré.');
+    }}>
+      <label>Débit par client et par sens (Mbit/s)
+        <Input type="number" name="rate" min="1" max="100" step="1" required defaultValue={defaultRate}/>
+      </label>
+      <Button type="submit" disabled={update.pending}>{update.pending ? 'Enregistrement…' : 'Enregistrer'}</Button>
+      <p className="muted">Pour les nouveaux VPS partagés.</p>
+      <Feedback {...update.notice}/>
+    </form>
+  </Card>;
+}
+
+export function SessionsPage({account, sessions, platform, defaultRate, saveDefaultRate, locations = []}) {
+  const [mode, setMode] = useState('list');
+  const [detail, setDetail] = useState(null);
+  useLayoutEffect(() => {
+    if (mode !== 'list' || !detail) return;
+    const target = document.getElementById('vpn-' + detail);
+    target?.focus({preventScroll: true});
+    target?.scrollIntoView({block: 'center'});
+  }, [mode, detail]);
+  const entries = sessions.data || [];
+  const available = account.admin ? [] : entries.filter(session => session.shared && !session.shared.my_slot);
+  const profiles = account.admin ? entries : entries.filter(session => !session.shared || session.shared.my_slot);
+  const renderCard = session => <SessionCard key={session.name} session={session} admin={account.admin}
+    location={locations.find(item => item.Provider === session.provider && item.Name === session.destination)}
+    macImport={platform?.mac_import} reload={sessions.reload}/>;
+
+  return <section className={mode === 'cosmos' ? 'view vpn-view--cosmos' : 'view'}>
+    <div className="vpn-view-heading">
+      <h1>VPN actifs</h1>
+      <ButtonGroup className="vpn-view-switch" aria-label="Affichage des VPN">
+        <Button variant="ghost" aria-pressed={mode === 'list'} onClick={() => { setDetail(null); setMode('list'); }}>Liste</Button>
+        <Button variant="ghost" aria-pressed={mode === 'cosmos'} onClick={() => setMode('cosmos')}>Cosmos</Button>
+      </ButtonGroup>
+    </div>
+    {mode === 'list' && <p className="intro">{account.admin ? 'Gère les VPS et leurs places.' : 'Choisis un serveur disponible pour créer ton profil WireGuard.'}</p>}
+    <Feedback message={sessions.error} error/>
+    {sessions.pending && !sessions.data && <p className="muted" role="status">Chargement…</p>}
+    {mode === 'list' && account.admin && <ClientSettings defaultRate={defaultRate} saveDefaultRate={saveDefaultRate}
+      sharedAvailable={platform?.shared_vpn} hasShared={entries.some(session => session.shared)}/>}
+    {sessions.data && (mode === 'cosmos'
+      ? <Suspense fallback={<p className="muted" role="status">Chargement du globe…</p>}>
+        <Cosmos sessions={entries} locations={locations} onDetails={name => {
+          setDetail(name);
+          setMode('list');
+        }}/>
+      </Suspense>
+      : account.admin ? <div className="session-list">
+      {profiles.length ? profiles.map(renderCard) : <Card className="panel muted">Aucun VPS en cours.</Card>}
+    </div> : <>
+      {profiles.length > 0 && <section className="session-group" aria-labelledby="my-vpn-profiles">
+        <h2 id="my-vpn-profiles">Mes profils</h2>
+        <div className="session-list">{profiles.map(renderCard)}</div>
+      </section>}
+      <section className="session-group" aria-labelledby="available-vpn">
+        <h2 id="available-vpn">Serveurs disponibles</h2>
+        <div className="session-list">
+          {available.length ? available.map(renderCard) : <Card className="panel muted">Aucun serveur avec une place libre.</Card>}
+        </div>
+      </section>
+    </>)}
+    {mode === 'list' && <footer className="foot">
+      <a href="https://apps.apple.com/app/wireguard/id1441195209" target="_blank" rel="noopener noreferrer">WireGuard pour Apple</a>
+      <a href="https://play.google.com/store/apps/details?id=com.wireguard.android" target="_blank" rel="noopener noreferrer">WireGuard pour Android</a>
+    </footer>}
+  </section>;
+}

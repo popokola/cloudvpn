@@ -1,0 +1,36 @@
+services:
+  web:
+    image: docker.io/popokola/cloudvpn-web:coolify
+    pull_policy: always
+    restart: unless-stopped
+    expose:
+      - "80"
+
+  cloudvpn:
+    image: docker.io/popokola/cloudvpn-api:coolify
+    pull_policy: always
+    restart: unless-stopped
+    stop_grace_period: 40s
+    expose:
+      - "8080"
+    environment:
+      CLOUDVPN_ADDR: "0.0.0.0:8080"
+      CLOUDVPN_DIR: /data/cloudvpn
+      CLOUDVPN_HOST: "${CLOUDVPN_HOST:-apicloudvpn.c6x.dev}"
+      CLOUDVPN_BEHIND_PROXY: "true"
+      CLOUDVPN_WEB_ORIGINS: "${CLOUDVPN_WEB_ORIGINS:-https://cloudvpn.c6x.dev}"
+      CLOUDVPN_REQUIRE_TURSO: "true"
+      CLOUDVPN_ADMIN_EMAIL: "${CLOUDVPN_ADMIN_EMAIL:-}"
+      CLOUDVPN_ADMIN_PASSWORD: "${CLOUDVPN_ADMIN_PASSWORD:-}"
+      TURSO_DATABASE_URL: "${TURSO_DATABASE_URL:-}"
+      TURSO_AUTH_TOKEN: "${TURSO_AUTH_TOKEN:-}"
+      VULTR_API_KEY: "${VULTR_API_KEY:-}"
+      VULTR_PLAN: "${VULTR_PLAN:-}"
+      VULTR_OS_ID: "${VULTR_OS_ID:-}"
+      HCLOUD_TOKEN: "${HCLOUD_TOKEN:-}"
+      HCLOUD_SERVER_TYPE: "${HCLOUD_SERVER_TYPE:-cx23}"
+    volumes:
+      - cloudvpn_data:/data
+
+volumes:
+  cloudvpn_data:

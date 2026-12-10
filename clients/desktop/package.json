@@ -1,0 +1,22 @@
+{
+  "name": "cloudvpn-desktop",
+  "version": "0.1.0",
+  "description": "Client CloudVPN",
+  "private": true,
+  "type": "module",
+  "main": "main.mjs",
+  "scripts": {
+    "build": "vite build",
+    "start": "vite build && electron .",
+    "package:mac": "bash ../apple/build-native.sh && vite build && electron-packager . CloudVPN --platform=darwin --arch=arm64 --out=release --overwrite --extra-resource=../apple/build/Build/Products/Release/CloudVPNTunnel.app"
+  },
+  "dependencies": {
+    "react": "19.2.3",
+    "react-dom": "19.2.3"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "electron": "45.7.0",
+    "vite": "7.3.1"
+  }
+}

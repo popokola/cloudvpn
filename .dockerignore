@@ -1,0 +1,10 @@
+**
+!Dockerfile
+!go.mod
+!backend/
+backend/**
+!backend/*.go
+backend/*_test.go
+!backend/wireguard-import.applescript
+!backend/turso-schema.sql
+!backend/shared-agent.py

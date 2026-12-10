@@ -1,0 +1,20 @@
+{
+  "expo": {
+    "name": "CloudVPN",
+    "slug": "cloudvpn-mobile",
+    "version": "0.1.0",
+    "scheme": "cloudvpn-mobile",
+    "userInterfaceStyle": "automatic",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "ios": {
+      "bundleIdentifier": "dev.c6x.cloudvpn.mobile",
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "dev.c6x.cloudvpn.mobile"
+    }
+  }
+}

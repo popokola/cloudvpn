@@ -1,0 +1,343 @@
+import {useLayoutEffect, useRef, useState} from 'react';
+import {api, useQuery} from './state';
+import {Button, ButtonGroup, Card, Feedback, Input, NativeSelect} from './ui';
+
+export const providerNames = {vultr: 'Vultr', hetzner: 'Hetzner'};
+export const date = new Intl.DateTimeFormat('fr', {dateStyle: 'medium', timeStyle: 'short'});
+
+const countries = new Intl.DisplayNames(['fr'], {type: 'region'});
+const continents = {
+  US: 'Amérique du Nord', NL: 'Europe', GB: 'Europe', IT: 'Europe',
+  DE: 'Europe', FI: 'Europe', JP: 'Asie-Pacifique', AU: 'Asie-Pacifique'
+};
+
+export function flag(country) {
+  return String.fromCodePoint(...Array.from(country, letter => letter.charCodeAt(0) + 127397));
+}
+
+export function displayName(account) {
+  return [account.first_name, account.last_name].filter(Boolean).join(' ') || account.email;
+}
+
+export function Brand({toggle, toggleIcon}) {
+  const logo = <img className="mark" src="/cloudvpn-icon.png" width="32" height="32" alt=""/>;
+  return <div className="brand">
+    {toggle ? <span className="rail-static-mark">{logo}</span> : logo}
+    <span className="brand-label">CloudVPN</span>
+    {toggle && <Button variant="ghost" className="rail-toggle" {...toggle}>
+      {logo}
+      <span className="rail-toggle-icon">{toggleIcon}</span>
+    </Button>}
+  </div>;
+}
+
+function formValues(form) {
+  return Object.fromEntries(new FormData(form));
+}
+
+export function useMutation() {
+  const [pending, setPending] = useState(false);
+  const [notice, setNotice] = useState({});
+  async function run(action, success = '') {
+    setPending(true);
+    setNotice({});
+    try {
+      const result = await action();
+      setNotice({message: success});
+      return result;
+    } catch (error) {
+      setNotice({message: error.message, error: true});
+    } finally {
+      setPending(false);
+    }
+  }
+  return {pending, notice, run};
+}
+
+export function Login({onLogin, startupError, retry}) {
+  const login = useMutation();
+  return <main className="login-screen">
+    <Card className="panel login-panel" aria-labelledby="login-title">
+      <Brand/>
+      <h1 id="login-title">Connexion</h1>
+      <form className="fields" onSubmit={event => {
+        event.preventDefault();
+        const body = formValues(event.currentTarget);
+        login.run(() => api('/login', {method: 'POST', body}).then(onLogin));
+      }}>
+        <label>E-mail <Input name="email" type="email" autoComplete="username" required/></label>
+        <label>Mot de passe <Input name="password" type="password" autoComplete="current-password" required/></label>
+        <Button type="submit" variant="primary" disabled={login.pending}>{login.pending ? 'Connexion…' : 'Se connecter'}</Button>
+        <Feedback {...(login.notice.message ? login.notice : {message: startupError, error: true})}/>
+      </form>
+      {startupError && startupError !== 'Ta connexion a expiré.' && <Button onClick={retry}>Réessayer</Button>}
+    </Card>
+  </main>;
+}
+
+function durationLabel(hours) {
+  return hours >= 24 && hours % 24 === 0 ? hours / 24 + ' j' : hours + ' h';
+}
+
+export function CreatePage({account, defaultRate, platform, locations = [], locationError, reloadLocations, sessions, draft, setDraft, onCreated}) {
+  const create = useMutation();
+  const [shared, setShared] = useState(true);
+  const [rateMbps, setRateMbps] = useState(String(defaultRate));
+  const useShared = Boolean(platform?.shared_vpn && shared);
+  const rate = Number(rateMbps);
+  const validRate = !useShared || (Number.isInteger(rate) && rate >= 1 && rate <= 100);
+  const [step, setStep] = useState(1);
+  const stepHeading = useRef(null);
+  const moveFocus = useRef(false);
+
+  useLayoutEffect(() => {
+    if (!moveFocus.current) return;
+    moveFocus.current = false;
+    stepHeading.current?.focus({preventScroll: true});
+    stepHeading.current?.scrollIntoView({block: 'nearest'});
+  }, [step]);
+
+  function goToStep(next) {
+    moveFocus.current = true;
+    setStep(next);
+  }
+  const options = locations.filter(location => location.Provider === draft.provider);
+  const selected = options.find(location => location.ID === draft.location)
+    || options.find(location => location.ID === 'ams') || options[0];
+  const groups = new Map();
+  for (const location of options) {
+    const continent = continents[location.Country] || 'Autres destinations';
+    if (!groups.has(continent)) groups.set(continent, []);
+    groups.get(continent).push(location);
+  }
+  const atLimit = !account.admin && sessions.data?.some(session => session.status !== 'create-rejected');
+  const [duration, setDuration] = useState(() => {
+    const savedHours = Number(draft.hours);
+    return savedHours >= 24 && savedHours % 24 === 0 && savedHours <= account.max_hours
+      ? {amount: String(savedHours / 24), unit: '24'}
+      : {amount: draft.hours, unit: '1'};
+  });
+  const unitsInHours = Number(duration.unit);
+  const maxAmount = Math.floor(account.max_hours / unitsInHours);
+  const hours = Number(duration.amount) * unitsInHours;
+  const valid = Number.isInteger(Number(duration.amount)) && hours >= 1 && hours <= account.max_hours;
+
+  function changeDuration(amount, unit) {
+    setDuration({amount, unit});
+    const number = Number(amount);
+    const total = number * Number(unit);
+    if (Number.isInteger(number) && total >= 1 && total <= account.max_hours) {
+      setDraft({hours: String(total)});
+    }
+  }
+
+  function changeUnit(unit) {
+    const converted = hours / Number(unit);
+    changeDuration(valid && Number.isInteger(converted) ? String(converted) : '', unit);
+  }
+  const mode = !useShared && platform?.automatic ? draft.mode || 'local' : 'mobile';
+  const update = setDraft;
+  const canCreate = selected && valid && validRate && sessions.data && !atLimit && !create.pending;
+  const durationPresets = [1, 2, 4, 24].filter(duration => duration <= account.max_hours);
+
+  return <section className="view create-view">
+    <h1>Créer un VPN</h1>
+    <p className="intro">Étape {step} sur 2 · {step === 1 ? 'Choix de la destination' : 'Configuration du VPN'}</p>
+    <form className="create-layout" onSubmit={event => {
+      event.preventDefault();
+      if (step === 1) {
+        if (selected) goToStep(2);
+        return;
+      }
+      if (!canCreate) return;
+      create.run(async () => {
+        await api('/sessions', {method: 'POST', body: {location: selected.ID, hours, auto: mode === 'local', shared: useShared, rate_mbps: useShared ? rate : 0}});
+        onCreated();
+      });
+    }}>
+      {step === 1 ? <Card className="panel create-step" aria-labelledby="destinations-title">
+        <div className="section-head">
+          <h2 id="destinations-title" className="step-heading" ref={stepHeading} tabIndex={-1}>Destination</h2>
+          <ButtonGroup className="providers" aria-label="Fournisseur">
+            {Object.entries(providerNames).map(([provider, name]) =>
+              <Button key={provider} variant="ghost" className="provider" aria-pressed={draft.provider === provider}
+                onClick={() => {
+                  if (draft.provider !== provider) update({provider, location: ''});
+                }}>{name}</Button>
+            )}
+          </ButtonGroup>
+        </div>
+        <Feedback message={locationError} error/>
+        {locationError && <Button className="retry-locations" onClick={reloadLocations}>Réessayer</Button>}
+        {selected && <div className="destination-list" role="region" aria-label="Destinations disponibles" tabIndex={0}>
+          {[...groups].map(([continent, group]) => <fieldset className="region" key={continent}>
+            <legend>{continent}</legend>
+            <div className="cards">
+              {group.map(location => <label className="card" key={location.ID}>
+                <input type="radio" name="location" value={location.ID} checked={selected?.ID === location.ID}
+                  onChange={() => update({provider: draft.provider, location: location.ID})}/>
+                <span className="flag" aria-hidden="true">{flag(location.Country)}</span>
+                <span><span className="city">{location.Name}</span><span className="country">
+                  {location.ID === 'ewr' ? 'États-Unis · New Jersey' : countries.of(location.Country)}
+                </span></span>
+                <svg className="location-indicator" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="m3 8 3 3 7-6" fill="none" stroke="currentColor" strokeWidth="1.75"
+                    strokeLinecap="round" strokeLinejoin="round"/>
+                </svg>
+              </label>)}
+            </div>
+          </fieldset>)}
+        </div>}
+        {!selected && !locationError && <p className="muted" role="status">
+          {locations.length ? 'Aucune destination disponible.' : 'Chargement des destinations…'}
+        </p>}
+        <div className="destination-actions">
+          <Button type="submit" variant="primary" disabled={!selected}>Continuer</Button>
+        </div>
+      </Card> : <>
+        <Card className="panel create-step destination-recap" aria-label="Destination choisie">
+          {selected && <>
+            <span className="flag" aria-hidden="true">{flag(selected.Country)}</span>
+            <div className="destination-recap-label">
+              <strong>{selected.Name}</strong>
+              <span className="muted">
+                {countries.of(selected.Country)} · {providerNames[selected.Provider]}
+              </span>
+            </div>
+          </>}
+          <Button variant="ghost" aria-label="Modifier la destination" disabled={create.pending}
+            onClick={() => goToStep(1)}>Modifier</Button>
+        </Card>
+        <Card className="panel create-step" aria-labelledby="settings-title">
+          <h2 id="settings-title" className="step-heading" ref={stepHeading} tabIndex={-1}>Durée et connexion</h2>
+          <div className="vpn-type-picker">
+            <h2 id="vpn-type-title">Type de VPN</h2>
+            <ButtonGroup className="vpn-type-options" aria-labelledby="vpn-type-title" aria-describedby="vpn-type-help">
+              <Button aria-pressed={useShared} disabled={!platform?.shared_vpn} onClick={() => setShared(true)}>Partagé · 5 places</Button>
+              <Button aria-pressed={!useShared} onClick={() => setShared(false)}>Individuel · 1 profil</Button>
+            </ButtonGroup>
+            <p id="vpn-type-help" className="muted">{!platform?.shared_vpn
+              ? 'La création d’un VPN partagé nécessite une API CloudVPN publique en HTTPS.'
+              : useShared
+                ? 'Les clients peuvent rejoindre ce serveur, ou tu peux leur attribuer une place.'
+                : 'Ce serveur est réservé à ton profil WireGuard.'}</p>
+          </div>
+          <div className="create-settings">
+            <div className="duration-field">
+              <p id="quick-duration-label" className="duration-field-label">Durées rapides</p>
+              <ButtonGroup className="duration-presets" aria-labelledby="quick-duration-label">
+                {durationPresets.map(preset => <Button key={preset} aria-pressed={valid && hours === preset}
+                  onClick={() => changeDuration(preset === 24 ? '1' : String(preset), preset === 24 ? '24' : '1')}>
+                  {durationLabel(preset)}
+                </Button>)}
+              </ButtonGroup>
+            </div>
+            <div className="duration-field">
+              <label className="duration-field-label" htmlFor="create-duration">Ajuster la durée</label>
+              <div className="duration-input">
+                <Input id="create-duration" type="number" inputMode="numeric" min="1" max={maxAmount} step="1" required
+                  aria-describedby="duration-limit" value={duration.amount}
+                  onChange={event => changeDuration(event.target.value, duration.unit)}/>
+                <div className="create-desktop duration-unit-select">
+                  <NativeSelect aria-label="Unité de durée" value={duration.unit}
+                    disabled={account.max_hours < 24} onChange={event => changeUnit(event.target.value)}>
+                    <option value="1">Heures</option>
+                    {account.max_hours >= 24 && <option value="24">Jours</option>}
+                  </NativeSelect>
+                </div>
+              </div>
+              {account.max_hours >= 24 && <ButtonGroup className="create-mobile duration-units" aria-label="Unité de durée">
+                <Button aria-pressed={duration.unit === '1'} onClick={() => changeUnit('1')}>Heures</Button>
+                <Button aria-pressed={duration.unit === '24'} onClick={() => changeUnit('24')}>Jours</Button>
+              </ButtonGroup>}
+              <small id="duration-limit" className="duration-limit">
+                Maximum {maxAmount} {duration.unit === '24' ? 'j' : 'h'}
+              </small>
+            </div>
+            {useShared && <label className="duration-field duration-field-label">
+              Débit maximal par client (Mbit/s)
+              <Input type="number" inputMode="numeric" min="1" max="100" step="1" required
+                value={rateMbps} onChange={event => setRateMbps(event.target.value)} aria-describedby="shared-rate-help"/>
+              <small id="shared-rate-help" className="duration-limit">Même limite en envoi et en réception.</small>
+            </label>}
+            {!useShared && platform?.automatic && <label className="duration-field duration-field-label">Mode de connexion
+              <NativeSelect value={mode} onChange={event => update({mode: event.target.value})}>
+                <option value="mobile">Importer dans WireGuard</option>
+                <option value="local">Ce PC Linux · mode automatique</option>
+              </NativeSelect>
+            </label>}
+          </div>
+          <div className="create-confirm">
+            <div className="create-confirm-info">
+              <p className="muted">{useShared
+                ? 'Le serveur démarre avec cinq places libres. Les clients pourront le rejoindre depuis VPN actifs.'
+                : mode === 'local'
+                  ? 'Le tunnel WireGuard se connectera automatiquement sur ce PC.'
+                  : 'Après la création, télécharge ton profil dans VPN actifs pour l’importer dans WireGuard.'}</p>
+              {atLimit && <p className="muted create-limit">Un VPS est déjà en cours. <a href="#sessions">Voir les VPN actifs</a></p>}
+              <Feedback message={sessions.error} error/>
+              <Feedback {...create.notice}/>
+            </div>
+            <Button type="submit" className="create-submit" variant="primary" disabled={!canCreate}>
+              {create.pending ? 'Création…' : 'Créer le VPN'}
+            </Button>
+          </div>
+        </Card>
+      </>}
+    </form>
+  </section>;
+}
+
+export function ProfilePage({account, onAccount}) {
+  const update = useMutation();
+  return <section className="view form-view">
+    <h1>Mon profil</h1>
+    <Card className="panel form-panel">
+      <form className="fields" onSubmit={event => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const body = formValues(form);
+        update.run(async () => {
+          const updated = await api('/me', {method: 'PATCH', body});
+          onAccount(updated);
+          form.elements.password.value = '';
+          form.elements.current_password.value = '';
+        }, 'Profil enregistré.');
+      }}>
+        <div className="form-pair">
+          <label>Prénom <Input name="first_name" defaultValue={account.first_name} autoComplete="given-name" maxLength="80"/></label>
+          <label>Nom <Input name="last_name" defaultValue={account.last_name} autoComplete="family-name" maxLength="80"/></label>
+        </div>
+        <label>E-mail <Input name="email" type="email" defaultValue={account.email} autoComplete="email" required/></label>
+        <label>Nouveau mot de passe <Input name="password" type="password" autoComplete="new-password" minLength="12"/></label>
+        <label>Mot de passe actuel <Input name="current_password" type="password" autoComplete="current-password" aria-describedby="password-help"/></label>
+        <p id="password-help" className="muted">Requis pour changer l’e-mail ou le mot de passe.</p>
+        <Button type="submit" variant="primary" disabled={update.pending}>{update.pending ? 'Enregistrement…' : 'Enregistrer le profil'}</Button>
+        <Feedback {...update.notice}/>
+      </form>
+    </Card>
+  </section>;
+}
+
+export function BalancePage() {
+  const balance = useQuery('/admin/balance');
+  const info = balance.data;
+  const money = info && new Intl.NumberFormat('fr', {style: 'currency', currency: info.currency});
+  return <section className="view form-view">
+    <h1>Solde</h1>
+    <p className="intro">Facturation du compte fournisseur.</p>
+    <Card className="panel form-panel">
+      <div className="section-head">
+        <h2>Vultr</h2>
+        <Button disabled={balance.pending} onClick={balance.reload}>Actualiser</Button>
+      </div>
+      <Feedback message={balance.error} error/>
+      {balance.pending && !info && <p className="muted">Chargement…</p>}
+      {info && <dl className="balance-numbers">
+        <div><dt>Solde du compte</dt><dd>{money.format(info.balance)}</dd></div>
+        <div><dt>Frais en attente</dt><dd>{money.format(info.pending_charges)}</dd></div>
+      </dl>}
+    </Card>
+    <a className="provider-billing" href="https://console.hetzner.com/" target="_blank" rel="noopener noreferrer">Facturation dans la console Hetzner</a>
+  </section>;
+}

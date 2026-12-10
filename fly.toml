@@ -1,0 +1,34 @@
+# Remplacer par le nom unique créé dans votre organisation Fly.io.
+app = "cloudvpn-dashboard"
+primary_region = "cdg"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  CLOUDVPN_ADDR = "0.0.0.0:8080"
+  CLOUDVPN_DIR = "/data/cloudvpn"
+  CLOUDVPN_REQUIRE_TURSO = "true"
+  TURSO_DATABASE_URL = "libsql://cloudvpn-popokola.aws-eu-west-1.turso.io"
+
+[[mounts]]
+  source = "cloudvpn_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = false
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/healthz"
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "20s"
+
+[[vm]]
+  cpu_kind = "shared"
+  cpus = 1
+  memory = "256mb"

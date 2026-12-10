@@ -1,0 +1,160 @@
+# CloudVPN Go
+
+CloudVPN est un tableau de bord multi-utilisateur pour créer des VPS WireGuard temporaires sur Vultr ou Hetzner. Chaque utilisateur standard peut avoir un seul VPS à la fois, pendant quatre heures maximum. L’administrateur peut créer plusieurs VPS et choisir une durée allant jusqu’à 32 jours. Il gère les comptes, consulte les sessions de tous les utilisateurs, peut supprimer des VPS et voit le journal des créations et des suppressions. Chaque profil WireGuard est accessible à son propriétaire.
+
+## Client desktop
+
+Le [client Electron](clients/desktop/README.md) utilise l’API CloudVPN. Son module VPN macOS et le projet Xcode se trouvent dans `clients/apple/`.
+
+## Client mobile
+
+Le [client Expo pour iOS et Android](clients/mobile/README.md) utilise la même API pour la connexion au compte et la liste des sessions.
+
+## Démarrer en local
+
+Le frontend React est dans `frontend/`. L’API Go, ses tests et son schéma SQL sont dans `backend/`. Lance les commandes Go depuis la racine du projet pour que `./state` désigne le bon dossier de travail.
+
+Il faut Go 1.25 ou plus récent et Node.js 22 ou plus récent. Copie `.env.example` dans `.env` si tu n’as pas déjà ce fichier, puis renseigne les variables suivantes.
+
+| Variables | Usage |
+| --- | --- |
+| `CLOUDVPN_ADMIN_EMAIL`, `CLOUDVPN_ADMIN_PASSWORD` | Premier compte administrateur. Choisis un mot de passe d’au moins 12 caractères. Après le premier démarrage, les changements se font dans **Mon profil**. |
+| `VULTR_API_KEY`, `VULTR_PLAN`, `VULTR_OS_ID` | Clé API Vultr, plan compatible avec les régions choisies et ID de l’image Ubuntu 24.04. |
+| `HCLOUD_TOKEN`, `HCLOUD_SERVER_TYPE` | Jeton de projet Hetzner en lecture et écriture. Le type par défaut est `cx23`. |
+
+```sh
+chmod 600 .env
+set -a
+source .env
+set +a
+go run ./backend
+```
+
+Dans un autre terminal, lance le frontend.
+
+```sh
+cd frontend
+npm ci
+npm run dev
+```
+
+Ouvre [le tableau de bord local](http://127.0.0.1:5173). En développement, Vite transmet les appels `/api` au backend Go sur `127.0.0.1:8080`. Garde `VITE_API_ORIGIN` vide pour utiliser ce proxy. Pour appeler directement une autre API, renseigne `VITE_API_ORIGIN` côté Vite et autorise l’origine du frontend avec `CLOUDVPN_WEB_ORIGINS` côté API.
+
+Pour utiliser CloudVPN, connecte-toi avec le compte initial, puis utilise **Utilisateurs** pour créer et gérer les comptes standards. Désactiver un compte révoque ses connexions au tableau de bord et laisse le nettoyage des VPS suivre son échéance. Avant de supprimer un compte, nettoie ses sessions VPS dans **Sessions actives**. Le compte administrateur est protégé. Le mot de passe actuel est demandé pour modifier l’e-mail ou le mot de passe. Une seule instance de CloudVPN doit utiliser le dossier de données. Le premier lancement du tableau de bord affecte une éventuelle session de l’ancienne version à l’administrateur.
+
+## Base Turso
+
+Configure les variables suivantes dans le fichier `.env` local, ou dans l’environnement de la Machine Fly.io. L’URL est déjà renseignée dans `fly.toml`. Garde le jeton dans un secret Fly ou un fichier `.env` privé.
+
+| Variable | Valeur |
+| --- | --- |
+| `TURSO_DATABASE_URL` | `libsql://cloudvpn-popokola.aws-eu-west-1.turso.io` |
+| `TURSO_AUTH_TOKEN` | Jeton de la base CloudVPN avec accès en lecture et écriture. Crée-le depuis le tableau de bord Turso ou avec `turso db tokens create cloudvpn`. |
+
+CloudVPN applique le [schéma SQL](backend/turso-schema.sql) au démarrage. Tu peux aussi exécuter ce fichier dans la console SQL de Turso. Le démarrage ajoute également la colonne `preferences` aux bases existantes. Turso conserve le thème et le dernier choix de fournisseur, de destination, de durée et de mode de connexion par compte. Le schéma crée les tables `cloudvpn_users`, `cloudvpn_login_sessions`, `cloudvpn_vps_sessions`, `cloudvpn_audit_log` et `cloudvpn_store_state`. Le journal enregistre les connexions réussies, les déconnexions, les créations et modifications de comptes et les opérations sur les VPS. Seules les empreintes des mots de passe et des jetons de connexion sont stockées. Les profils WireGuard contiennent des clés privées, donc limite l’accès à cette base.
+
+Pour transférer les données locales, lance d’abord CloudVPN sur la machine qui possède le dossier `state`, avec les réglages Turso actifs. À la première connexion à une base vide, il importe les comptes, les VPS et le journal en une transaction. Les identifiants restent valides et les connexions actives seront persistantes dans Turso après la prochaine connexion. Une base déjà initialisée prend le relais au démarrage. Le fichier `dashboard.json` reste disponible comme sauvegarde de la migration.
+
+### Profils WireGuard
+
+Depuis **Sessions actives**, télécharge le profil `cloudvpn-<destination>.conf`, importe-le dans WireGuard, puis active le tunnel. Depuis le tableau de bord exécuté sur ton Mac, le bouton **Importer dans WireGuard** devient disponible après le lancement du téléchargement. Si l’automatisation macOS est bloquée, utilise ⌘O dans WireGuard et sélectionne le profil téléchargé. Pour générer un QR localement, installe `qrencode`. Le conteneur Fly.io l’inclut déjà.
+
+Depuis Coolify sur macOS, télécharge le profil, ouvre WireGuard depuis le Mac et utilise ⌘O pour sélectionner le fichier téléchargé et confirmer l’import.
+
+Le mode automatique est réservé à l’administrateur sur un hôte Linux local avec `wireguard-tools`, `resolvconf`, `iputils-ping` et les privilèges nécessaires à `wg-quick`. En mode import, l’affichage du profil indique que le VPS a reçu une adresse IP. L’initialisation WireGuard peut encore être en cours côté VPS.
+
+## Préparer le déploiement sur Fly.io
+
+Le `Dockerfile` et `fly.toml` configurent l’API en HTTPS derrière Fly Proxy. Le frontend se déploie séparément. Turso conserve les comptes, les connexions, les sessions VPS, le journal et les préférences. Le volume fournit le dossier de travail local. Garde **une seule Machine**. Elle doit rester allumée pour supprimer les VPS lorsqu’ils expirent.
+
+1. Remplace `cloudvpn-dashboard` dans `fly.toml` par un nom d’application Fly.io unique. La région configurée est Paris (`cdg`).
+2. Crée l’application et le volume dans ton organisation Fly.io.
+
+   ```sh
+   APP=ton-nom-unique
+   fly apps create "$APP"
+   fly volumes create cloudvpn_data --app "$APP" --region cdg --size 1
+   ```
+
+3. Enregistre `TURSO_AUTH_TOKEN`, les clés fournisseurs et, si la base est vide, les identifiants du premier administrateur avec [Fly Secrets](https://fly.io/docs/apps/secrets/). Tu peux utiliser un fichier local `.env.fly` de lignes `NOM=valeur` sans guillemets d’enveloppe, puis lancer `fly secrets import --app "$APP" < .env.fly`. Renseigne seulement les fournisseurs que tu veux utiliser.
+4. Déploie une première Machine et vérifie qu’elle est seule.
+
+   ```sh
+   fly deploy --app "$APP" --ha=false
+   fly scale count 1 --app "$APP"
+   fly status --app "$APP"
+   ```
+
+Le nom `<application>.fly.dev` est accepté automatiquement pour l’API. Pour les connexions du frontend, utilise deux domaines HTTPS du même site. Configure le domaine personnalisé de l’API sur Fly.io, renseigne `CLOUDVPN_HOST` avec ce nom et autorise l’origine du frontend avec `CLOUDVPN_WEB_ORIGINS`.
+
+Pour reprendre les VPS déjà gérés en local, importe le dossier local vers Turso avant le premier démarrage sur Fly.io, puis arrête l’instance locale.
+
+## Déployer sur Coolify
+
+Le fichier [compose.yaml](compose.yaml) lance deux services. Configure les deux domaines sur le proxy Coolify et fais pointer leur DNS vers le serveur.
+
+| Service Compose | Domaine HTTPS | Port interne |
+| --- | --- | --- |
+| `web` | `https://cloudvpn.c6x.dev` | `80` |
+| `cloudvpn` | `https://apicloudvpn.c6x.dev` | `8080` |
+
+Le cookie est lié à l’API. Les deux domaines restent sur le même site, et le navigateur envoie le cookie aux requêtes HTTPS autorisées. Renseigne ces valeurs dans Coolify avec le [modèle de variables](.env.coolify.example).
+
+```dotenv
+CLOUDVPN_HOST=apicloudvpn.c6x.dev
+CLOUDVPN_WEB_ORIGINS=https://cloudvpn.c6x.dev
+```
+
+L’origine CORS comprend le protocole et le domaine, sans barre oblique finale. Pour plusieurs frontends, sépare les origines exactes par des virgules. Renseigne sur le service API `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` et les clés des fournisseurs. Si Turso est vide, utilise les identifiants d’administration au premier démarrage ou le dossier de données de l’ancienne instance pour importer son état.
+
+Garde une seule instance d’API pour cette base afin qu’une seule instance traite les expirations. Si une ancienne instance utilise la même base, arrête-la avant le basculement. Conserve le volume existant si tu dois encore importer son état. Une fois l’API déployée, `https://apicloudvpn.c6x.dev/healthz` doit répondre `204`.
+
+### Construire et publier les images Docker
+
+Exécute les deux commandes depuis la racine du dépôt. Elles construisent les images pour `linux/amd64` et `linux/arm64`, puis les publient sur Docker Hub.
+
+#### Backend Go
+
+```sh
+docker buildx build \
+  --builder cloudvpn-builder \
+  --platform linux/amd64,linux/arm64 \
+  --tag popokola/cloudvpn-api:coolify \
+  --push .
+```
+
+#### Frontend web
+
+Le Dockerfile du frontend utilise `https://apicloudvpn.c6x.dev` par défaut. Pour une autre API, ajoute `--build-arg VITE_API_ORIGIN=…` avec son origine publique.
+
+```sh
+docker buildx build \
+  --builder cloudvpn-builder \
+  --platform linux/amd64,linux/arm64 \
+  --tag popokola/cloudvpn-web:coolify \
+  --push ./frontend
+```
+
+Une fois les deux images publiées, redéploie l’application Compose dans Coolify.
+
+Pour l’API Vultr, autorise l’adresse publique **de sortie du serveur Coolify** dans la liste d’accès Vultr. Vérifie la connexion depuis **Administration → Solde**.
+
+## VPN partagés
+
+Depuis le tableau de bord web, un administrateur peut créer un VPN **Partagé · 5 places**. Dans **VPN actifs**, il voit le nombre de places occupées et peut en attribuer une à un compte actif par son e-mail ou révoquer son profil. Un client peut aussi choisir un serveur libre, puis télécharger son propre profil WireGuard une fois synchronisé. Une place correspond à un profil individuel à importer sur un seul appareil.
+
+Le mode partagé s’applique aux nouveaux VPS créés avec cette option. Il nécessite une API CloudVPN publique en HTTPS, joignable depuis les VPS via `CLOUDVPN_HOST`. Le serveur Ubuntu reçoit à la création un service qui récupère les clés publiques des clients par HTTPS. Le service utilise WireGuard et HTB avec FQ-CoDel si le noyau le permet. Sinon, il utilise une file FIFO courte par client. Il classe le trafic entrant vers les clients sur l’interface WireGuard et marque les envois des clients avant le NAT pour limiter leur débit sur l’interface réseau du VPS. Une instance apparaît comme prête après son premier contact avec l’API, après installation des limites de débit.
+
+Le débit par client est limité séparément dans chaque sens, à 10 Mbit/s par défaut. L’administrateur peut choisir de 1 à 100 Mbit/s à la création du VPS. Les files FQ-CoDel réduisent l’accumulation de paquets sur le VPS quand un client sature sa limite. Le débit total disponible et la latence dépendent aussi du VPS et du trajet réseau.
+
+Les places et les profils sont conservés dans le même stockage que les VPS. La suppression du serveur et son échéance s’appliquent à tous ses profils. Une place révoquée est retirée du serveur à la prochaine synchronisation, normalement toutes les cinq secondes. Si l’API reste inaccessible pendant deux minutes, le service retire temporairement les profils actifs du VPS jusqu’au rétablissement du lien.
+
+CloudVPN vérifie automatiquement l’attribution de l’adresse IP. Sur les nouveaux VPS, `cloudvpn-setup.service` retente l’installation après un échec et `cloudvpn-agent.service` réessaie de joindre l’API. Depuis **VPN actifs**, **Vérifier le serveur** distingue l’adresse IP attribuée par le fournisseur du premier contact de l’agent. Si l’agent reste injoignable, consulte `cloud-init status --long` et `sudo journalctl -u cloudvpn-setup -u cloudvpn-agent -u wg-quick@wg0 -n 80 --no-pager` dans la console du VPS.
+
+## Facturation et expiration
+
+CloudVPN vérifie les échéances toutes les 15 secondes. Il supprime les VPS qu’il gère à la durée demandée ou à 32 jours d’âge, selon la première échéance. En cas d’échec chez le fournisseur, le service retente la suppression. La date de création et l’échéance sont enregistrées avant l’appel au fournisseur, dans Turso si configuré, ou dans `dashboard.json` sur le volume local. Au démarrage, le service traite les échéances dépassées et reprend les suppressions enregistrées. Si le service est arrêté au moment de l’échéance, le VPS reste actif jusqu’à la reprise du traitement.
+
+**Administration → Solde** affiche le solde et les frais en attente du compte Vultr associé à la clé API. La facturation Hetzner reste disponible dans la console du fournisseur. Les informations du tableau de bord n’incluent pas les frais Fly.io.
+
+Autorise UDP `51820` sur les pare-feu cloud associés aux VPS. CloudVPN configure aussi cette règle dans UFW lorsqu’il est installé sur le VPS. Si la clé Vultr est limitée à certaines adresses IP, l’accès depuis le serveur Fly.io doit être autorisé. Les profils contiennent des clés privées, conserve les fichiers `.conf`, le dossier de données et ses sauvegardes dans un espace privé.
