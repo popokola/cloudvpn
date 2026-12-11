@@ -6,6 +6,7 @@ export const providerNames = {vultr: 'Vultr', hetzner: 'Hetzner'};
 export const date = new Intl.DateTimeFormat('fr', {dateStyle: 'medium', timeStyle: 'short'});
 
 const countries = new Intl.DisplayNames(['fr'], {type: 'region'});
+const dollars = new Intl.NumberFormat('fr', {style: 'currency', currency: 'USD', maximumFractionDigits: 6});
 const continents = {
   US: 'Amérique du Nord', NL: 'Europe', GB: 'Europe', IT: 'Europe',
   DE: 'Europe', FI: 'Europe', JP: 'Asie-Pacifique', AU: 'Asie-Pacifique'
@@ -137,7 +138,13 @@ export function CreatePage({account, defaultRate, platform, locations = [], loca
   }
   const mode = !useShared && platform?.automatic ? draft.mode || 'local' : 'mobile';
   const update = setDraft;
-  const canCreate = selected && valid && validRate && sessions.data && !atLimit && !create.pending;
+  const isVultr = selected?.Provider === 'vultr';
+  const pricing = useQuery(isVultr && step === 2 && valid
+    ? '/vultr/estimate?' + new URLSearchParams({location: selected.ID, hours})
+    : null);
+  const quote = pricing.data;
+  const canCreate = selected && valid && validRate && sessions.data && !atLimit && !create.pending
+    && (!isVultr || (quote?.allowed && !pricing.pending && !pricing.error));
   const durationPresets = [1, 2, 4, 24].filter(duration => duration <= account.max_hours);
 
   return <section className="view create-view">
@@ -267,6 +274,18 @@ export function CreatePage({account, defaultRate, platform, locations = [], loca
               </NativeSelect>
             </label>}
           </div>
+          {isVultr && valid && <div className="create-price" aria-live="polite">
+            {pricing.pending && <p className="muted">Vérification du tarif Vultr…</p>}
+            <Feedback message={pricing.error} error/>
+            {pricing.error && <Button onClick={pricing.reload}>Réessayer l’estimation</Button>}
+            {quote?.plan && <>
+              <p><strong>Coût estimé pour {durationLabel(hours)} · {dollars.format(quote.estimate_usd)}</strong></p>
+              <p className="muted">{quote.plan} · {dollars.format(quote.hourly_usd)}/h · {dollars.format(quote.monthly_usd)}/mois</p>
+              {quote.monthly_usd > 5 && <p>Attention, ce plan dépasse 5 $ US par mois.</p>}
+              {!quote.allowed && <Feedback error message={`Toutes les offres Vultr compatibles à ${selected.Name} dépassent ${dollars.format(quote.budget_cents / 100)} pour cette durée.`}/>}
+            </>}
+            {quote && !quote.plan && <Feedback error message="Aucun plan Vultr compatible et tarifé dans cette ville."/>}
+          </div>}
           <div className="create-confirm">
             <div className="create-confirm-info">
               <p className="muted">{useShared
@@ -339,5 +358,37 @@ export function BalancePage() {
       </dl>}
     </Card>
     <a className="provider-billing" href="https://console.hetzner.com/" target="_blank" rel="noopener noreferrer">Facturation dans la console Hetzner</a>
+  </section>;
+}
+
+export function VultrSettingsPage() {
+  const settings = useQuery('/admin/vultr-settings');
+  const save = useMutation();
+  return <section className="view form-view">
+    <h1>Réglages</h1>
+    <Card className="panel form-panel">
+      <h2>Budget Vultr</h2>
+      <Feedback message={settings.error} error/>
+      {settings.error && <Button onClick={settings.reload}>Réessayer</Button>}
+      {settings.pending && !settings.data && <p className="muted">Chargement…</p>}
+      {settings.data && <form className="fields" onSubmit={event => {
+        event.preventDefault();
+        const values = formValues(event.currentTarget);
+        save.run(() => api('/me/preferences', {
+          method: 'PATCH',
+          body: {vultr_budget_cents: Math.round(Number(values.budget) * 100), vultr_default_plan: values.plan}
+        }), 'Réglages Vultr enregistrés.');
+      }}>
+        <label>Coût maximum par VPS pour la durée choisie ($ US)
+          <Input name="budget" type="number" min="0.01" max="1000" step="0.01" required defaultValue={settings.data.budget_cents / 100}/>
+        </label>
+        <label>Plan Vultr préféré
+          <Input name="plan" maxLength="80" pattern="[a-z0-9\\-]+" defaultValue={settings.data.default_plan} placeholder="vc2-1c-1gb"/>
+        </label>
+        <p className="muted">Le plan préféré est utilisé s’il est disponible et respecte le plafond. Sinon, CloudVPN choisit l’offre compatible la moins chère. Laisse ce champ vide pour toujours choisir la moins chère.</p>
+        <Button type="submit" variant="primary" disabled={save.pending}>Enregistrer les réglages</Button>
+        <Feedback {...save.notice}/>
+      </form>}
+    </Card>
   </section>;
 }

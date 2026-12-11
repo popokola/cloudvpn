@@ -210,23 +210,34 @@ func TestSessionIsolationAndFilenames(t *testing.T) {
 	}
 }
 
-func TestUnavailableVultrPlanDoesNotCreateSession(t *testing.T) {
+func TestVultrCannotCreateOverBudget(t *testing.T) {
 	a, owner, _, _ := testDashboard(t)
 	t.Setenv("VULTR_API_KEY", "test")
 	t.Setenv("VULTR_PLAN", "preferred,fallback")
 	t.Setenv("VULTR_OS_ID", "1")
 	old := client
 	client = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		if r.Method != http.MethodGet || r.URL.Path != "/v2/regions/ams/availability" {
+		switch r.URL.Path {
+		case "/v2/regions/ams/availability":
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"available_plans":["too-expensive"]}`))}, nil
+		case "/v2/plans":
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"plans":[{"id":"too-expensive","type":"vc2","storage_type":"local_storage","deploy_ondemand":true,"hourly_cost":1,"monthly_cost":100}]}`))}, nil
+		default:
 			t.Errorf("unexpected Vultr request: %s %s", r.Method, r.URL.Path)
+			return &http.Response{StatusCode: 500, Body: http.NoBody}, nil
 		}
-		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"available_plans":["unconfigured"]}`))}, nil
 	})}
 	t.Cleanup(func() { client = old })
 
-	r := dashboardRequest(a, owner.ID, "POST", "/api/sessions", `{"location":"ams","hours":4}`)
-	if r.Code != http.StatusConflict || !strings.Contains(r.Body.String(), "Amsterdam") {
-		t.Fatalf("unavailable plan: %d %s", r.Code, r.Body)
+	preview := dashboardRequest(a, owner.ID, "GET", "/api/vultr/estimate?location=ams&hours=1", "")
+	var estimate vultrQuote
+	if err := json.Unmarshal(preview.Body.Bytes(), &estimate); preview.Code != 200 || err != nil ||
+		estimate.Allowed || estimate.Estimate != 1 || estimate.BudgetCents != 95 {
+		t.Fatalf("estimate over budget: %d %s (%v)", preview.Code, preview.Body, err)
+	}
+	r := dashboardRequest(a, owner.ID, "POST", "/api/sessions", `{"location":"ams","hours":1}`)
+	if r.Code != http.StatusConflict || !strings.Contains(r.Body.String(), "0.95") {
+		t.Fatalf("plan over budget: %d %s", r.Code, r.Body)
 	}
 	if len(a.db.Sessions) != 0 || len(a.db.History) != 0 {
 		t.Fatal("unavailable plan created a session or audit event")
@@ -243,10 +254,10 @@ func TestVultrUsesLowestRegionalPriceIncludingVX1(t *testing.T) {
 			body = `{"available_plans":["existing","vx1-c-2c-4g","vx1-c-2c-4g-120s","vx1-g-2c-8g-120s"]}`
 		case "/v2/plans":
 			body = `{"plans":[
-				{"id":"existing","hourly_cost":0.04,"location_cost":{"ams":{"hourly_cost":0.06}}},
-				{"id":"vx1-c-2c-4g","hourly_cost":0.03},
-				{"id":"vx1-c-2c-4g-120s","hourly_cost":0.056},
-				{"id":"vx1-g-2c-8g-120s","hourly_cost":0.076}
+				{"id":"existing","type":"vc2","storage_type":"local_storage","deploy_ondemand":true,"monthly_cost":30,"hourly_cost":0.04,"location_cost":{"ams":{"hourly_cost":0.06}}},
+				{"id":"vx1-c-2c-4g","type":"vx1","storage_type":"block_storage","deploy_ondemand":true,"monthly_cost":30,"hourly_cost":0.03},
+				{"id":"vx1-c-2c-4g-120s","type":"vx1","storage_type":"local_and_block_storage","deploy_ondemand":true,"monthly_cost":30,"hourly_cost":0.056},
+				{"id":"vx1-g-2c-8g-120s","type":"vx1","storage_type":"local_and_block_storage","deploy_ondemand":true,"monthly_cost":30,"hourly_cost":0.076}
 			]}`
 		default:
 			t.Errorf("unexpected Vultr request: %s %s", r.Method, r.URL.Path)
@@ -255,9 +266,18 @@ func TestVultrUsesLowestRegionalPriceIncludingVX1(t *testing.T) {
 	})}
 	t.Cleanup(func() { client = old })
 
-	plan, err := availableVultrPlan("ams", "existing")
-	if err != nil || plan != "vx1-c-2c-4g-120s" {
-		t.Fatalf("plan = %q, err = %v", plan, err)
+	for _, tc := range []struct {
+		policy vultrPolicy
+		want   string
+	}{
+		{vultrPolicy{95, ""}, "vx1-c-2c-4g-120s"},
+		{vultrPolicy{95, "existing"}, "existing"},
+		{vultrPolicy{6, "vx1-g-2c-8g-120s"}, "vx1-c-2c-4g-120s"},
+	} {
+		quote, err := quoteVultr("ams", 1, tc.policy)
+		if err != nil || !quote.Allowed || quote.Plan != tc.want {
+			t.Fatalf("policy %+v: quote = %+v, err = %v", tc.policy, quote, err)
+		}
 	}
 }
 
@@ -273,7 +293,7 @@ func TestConcurrentQuotaAndHistory(t *testing.T) {
 			body = `{"available_plans":["other","fallback"]}`
 		}
 		if r.Method == http.MethodGet && r.URL.Path == "/v2/plans" {
-			body = `{"plans":[{"id":"fallback","hourly_cost":0.04},{"id":"other","hourly_cost":0.03,"location_cost":{"ams":{"hourly_cost":0.05}}}]}`
+			body = `{"plans":[{"id":"fallback","type":"vc2","storage_type":"local_storage","deploy_ondemand":true,"monthly_cost":30,"hourly_cost":0.04},{"id":"other","type":"vc2","storage_type":"local_storage","deploy_ondemand":true,"monthly_cost":30,"hourly_cost":0.03,"location_cost":{"ams":{"hourly_cost":0.05}}}]}`
 		}
 		if r.Method == http.MethodPost && r.URL.Path == "/v2/instances" {
 			var request struct{ Plan string }
@@ -318,6 +338,9 @@ func TestConcurrentQuotaAndHistory(t *testing.T) {
 	if err := json.Unmarshal(r.Body.Bytes(), &result); err != nil || len(result.Events) != 3 ||
 		result.Events[0].Action != "deleted" || result.Events[0].Actor != admin.Email || result.Events[1].Action != "created" {
 		t.Fatalf("unexpected audit: %s", r.Body)
+	}
+	if r := dashboardRequest(a, admin.ID, "PATCH", "/api/me/preferences", `{"vultr_budget_cents":4000}`); r.Code != 204 {
+		t.Fatalf("set budget for long-duration quota test: %d %s", r.Code, r.Body)
 	}
 	for i := 0; i < 2; i++ {
 		if r := dashboardRequest(a, admin.ID, "POST", "/api/sessions", `{"location":"ams","hours":768}`); r.Code != 202 {

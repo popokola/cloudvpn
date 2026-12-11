@@ -262,10 +262,10 @@ func TestTursoSharedProfilesPersist(t *testing.T) {
 	if err := a.save(); err != nil {
 		t.Fatal(err)
 	}
-	if got := dashboardRequest(a, owner.ID, http.MethodPatch, "/api/me/preferences", `{"shared_rate_mbps":18}`).Code; got != http.StatusForbidden {
+	if got := dashboardRequest(a, owner.ID, http.MethodPatch, "/api/me/preferences", `{"vultr_budget_cents":125}`).Code; got != http.StatusForbidden {
 		t.Fatalf("client changed the admin-only default: %d", got)
 	}
-	if got := dashboardRequest(a, admin.ID, http.MethodPatch, "/api/me/preferences", `{"shared_rate_mbps":18}`).Code; got != http.StatusNoContent {
+	if got := dashboardRequest(a, admin.ID, http.MethodPatch, "/api/me/preferences", `{"shared_rate_mbps":18,"vultr_budget_cents":125,"vultr_default_plan":"vc2-1c-1gb"}`).Code; got != http.StatusNoContent {
 		t.Fatalf("saving the administrator default failed: %d", got)
 	}
 	agentRequest(a, server, token, "")
@@ -278,5 +278,8 @@ func TestTursoSharedProfilesPersist(t *testing.T) {
 	}
 	if snapshot.Users[admin.ID].Preferences.SharedRateMbps != 18 {
 		t.Fatal("administrator default rate did not survive a database reload")
+	}
+	if got := snapshot.Users[admin.ID].Preferences.vultrPolicy(); got != (vultrPolicy{125, "vc2-1c-1gb"}) {
+		t.Fatalf("Vultr settings did not survive a database reload: %+v", got)
 	}
 }

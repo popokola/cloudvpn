@@ -205,6 +205,7 @@ fieldset { min-width: 0 }
 .duration-field-label { display: block; margin-bottom: 6px; font-size: .875rem; font-weight: 600 }
 .create-confirm { display: flex; align-items: center; justify-content: space-between; gap: 16px; border-top: 1px solid var(--border); margin-top: 20px; padding-top: 16px }
 .create-confirm-info { min-width: 0 }
+.create-price { display: grid; gap: 5px; margin-top: 16px }
 .create-confirm .create-submit { flex: none; min-width: 10rem }
 .duration-input { display: grid; grid-template-columns: minmax(0, 1fr) minmax(6.75rem, auto) }
 .duration-input .field { margin-top: 0; height: 100%; min-height: 44px }

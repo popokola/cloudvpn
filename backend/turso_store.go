@@ -202,13 +202,14 @@ func (t *tursoStore) changes(db store, login map[string]loginSession) []tursoReq
 		}
 		ops = append(ops, statement(`INSERT INTO cloudvpn_users
 			(id,first_name,last_name,email,is_admin,disabled,password_salt,password_hash,version,preferences)
-			VALUES (?,?,?,?,?,?,?,?,?,json_object('theme',?,'provider',?,'location',?,'hours',?,'mode',?,'shared_rate_mbps',?))
+			VALUES (?,?,?,?,?,?,?,?,?,json_object('theme',?,'provider',?,'location',?,'hours',?,'mode',?,'shared_rate_mbps',?,'vultr_budget_cents',?,'vultr_default_plan',?))
 			ON CONFLICT(id) DO UPDATE SET first_name=excluded.first_name,last_name=excluded.last_name,
 			email=excluded.email,is_admin=excluded.is_admin,disabled=excluded.disabled,password_salt=excluded.password_salt,
 			password_hash=excluded.password_hash,version=excluded.version,preferences=excluded.preferences`,
 			u.ID, u.FirstName, u.LastName, u.Email, u.Admin, u.Disabled,
 			base64.StdEncoding.EncodeToString(u.Salt), base64.StdEncoding.EncodeToString(u.PasswordHash), u.Version,
-			u.Preferences.Theme, u.Preferences.Provider, u.Preferences.Location, u.Preferences.Hours, u.Preferences.Mode, u.Preferences.SharedRateMbps))
+			u.Preferences.Theme, u.Preferences.Provider, u.Preferences.Location, u.Preferences.Hours, u.Preferences.Mode, u.Preferences.SharedRateMbps,
+			u.Preferences.VultrBudgetCents, u.Preferences.VultrDefaultPlan))
 	}
 	for name, s := range db.Sessions {
 		if p, ok := t.saved.Sessions[name]; ok && p == s {

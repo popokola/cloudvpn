@@ -1,7 +1,7 @@
 import {useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {api, useAccount, usePreferences, useQuery, useTheme, useView} from './state';
-import {BalancePage, Brand, CreatePage, Login, ProfilePage, displayName, useMutation} from './pages';
+import {BalancePage, Brand, CreatePage, Login, ProfilePage, VultrSettingsPage, displayName, useMutation} from './pages';
 import {AccountsPage, HistoryPage, NewAccountPage} from './admin';
 import {SessionsPage} from './sessions';
 import {Feedback, Popover} from './ui';
@@ -10,7 +10,8 @@ import './style.css';
 const adminLinks = [
   ['accounts', 'Utilisateurs'],
   ['history', 'Historique'],
-  ['balance', 'Solde']
+  ['balance', 'Solde'],
+  ['settings', 'Réglages']
 ];
 
 const iconPaths = {
@@ -19,6 +20,7 @@ const iconPaths = {
   accounts: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-3.87M15 3.13a4 4 0 0 1 0 7.75M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z',
   history: 'M3 12a9 9 0 1 1 2.64 6.36M3 5v7h7m2-4v4l3 2',
   balance: 'M20 8V5H5a2 2 0 0 0 0 4h15a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7m19 5h-5a2 2 0 0 0 0 4h5',
+  settings: 'M4 7h16M4 17h16M8 4v6m8 4v6',
   sidebar: 'M6 4h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3Zm2 4v8'
 };
 
@@ -148,6 +150,7 @@ function Dashboard({account, setAccount, theme, setTheme}) {
       {view === 'account-new' && <NewAccountPage/>}
       {view === 'history' && <HistoryPage account={account}/>}
       {view === 'balance' && <BalancePage/>}
+      {view === 'settings' && <VultrSettingsPage/>}
     </main>
   </div>;
 }

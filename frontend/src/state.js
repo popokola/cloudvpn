@@ -120,7 +120,7 @@ export function readView() {
 
 export function allowedView(view, admin) {
   if (['create', 'sessions', 'profile'].includes(view)) return view;
-  if (admin && ['accounts', 'account-new', 'history', 'balance'].includes(view)) return view;
+  if (admin && ['accounts', 'account-new', 'history', 'balance', 'settings'].includes(view)) return view;
   return 'create';
 }
 

@@ -3,24 +3,29 @@ package main
 import (
 	"net/http"
 	"strconv"
+	"strings"
 )
 
 type preferences struct {
-	Theme          string `json:"theme,omitempty"`
-	Provider       string `json:"provider,omitempty"`
-	Location       string `json:"location,omitempty"`
-	Hours          string `json:"hours"`
-	Mode           string `json:"mode,omitempty"`
-	SharedRateMbps int    `json:"shared_rate_mbps,omitempty"`
+	Theme            string `json:"theme,omitempty"`
+	Provider         string `json:"provider,omitempty"`
+	Location         string `json:"location,omitempty"`
+	Hours            string `json:"hours"`
+	Mode             string `json:"mode,omitempty"`
+	SharedRateMbps   int    `json:"shared_rate_mbps,omitempty"`
+	VultrBudgetCents int    `json:"vultr_budget_cents,omitempty"`
+	VultrDefaultPlan string `json:"vultr_default_plan,omitempty"`
 }
 
 type preferencesPatch struct {
-	Theme          *string `json:"theme"`
-	Provider       *string `json:"provider"`
-	Location       *string `json:"location"`
-	Hours          *string `json:"hours"`
-	Mode           *string `json:"mode"`
-	SharedRateMbps *int    `json:"shared_rate_mbps"`
+	Theme            *string `json:"theme"`
+	Provider         *string `json:"provider"`
+	Location         *string `json:"location"`
+	Hours            *string `json:"hours"`
+	Mode             *string `json:"mode"`
+	SharedRateMbps   *int    `json:"shared_rate_mbps"`
+	VultrBudgetCents *int    `json:"vultr_budget_cents"`
+	VultrDefaultPlan *string `json:"vultr_default_plan"`
 }
 
 func (a *dashboard) updatePreferences(w http.ResponseWriter, r *http.Request, user account) {
@@ -37,6 +42,27 @@ func (a *dashboard) updatePreferences(w http.ResponseWriter, r *http.Request, us
 	}
 	updated := current
 	p := &updated.Preferences
+	if patch.VultrBudgetCents != nil || patch.VultrDefaultPlan != nil {
+		if !current.Admin {
+			http.Error(w, "Action réservée aux administrateurs.", http.StatusForbidden)
+			return
+		}
+		policy := p.vultrPolicy()
+		if patch.VultrBudgetCents != nil {
+			policy.BudgetCents = *patch.VultrBudgetCents
+		}
+		if patch.VultrDefaultPlan != nil {
+			policy.PreferredPlan = strings.TrimSpace(*patch.VultrDefaultPlan)
+		}
+		if policy.BudgetCents < 1 || policy.BudgetCents > 100000 || len(policy.PreferredPlan) > 80 ||
+			strings.ContainsFunc(policy.PreferredPlan, func(r rune) bool {
+				return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-')
+			}) {
+			http.Error(w, "Plafond ou identifiant du plan Vultr invalide.", http.StatusBadRequest)
+			return
+		}
+		p.VultrBudgetCents, p.VultrDefaultPlan = policy.BudgetCents, policy.PreferredPlan
+	}
 	if patch.Theme != nil {
 		p.Theme = *patch.Theme
 	}
