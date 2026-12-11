@@ -22,7 +22,7 @@ Il faut Go 1.25 ou plus récent et Node.js 22 ou plus récent. Copie `.env.examp
 | `VULTR_API_KEY`, `VULTR_PLAN`, `VULTR_OS_ID` | Clé API Vultr, plan ou liste de plans autorisés séparés par des virgules et ID de l’image Ubuntu 24.04. |
 | `HCLOUD_TOKEN`, `HCLOUD_SERVER_TYPE` | Jeton de projet Hetzner en lecture et écriture. Le type par défaut est `cx23`. |
 
-Pour Vultr, CloudVPN vérifie les offres disponibles dans la ville choisie avant de créer le VPS. Avec plusieurs plans dans `VULTR_PLAN`, il prend le premier disponible dans l’ordre configuré. Ajoute uniquement des plans dont le prix et la compatibilité avec l’image Ubuntu configurée te conviennent.
+Pour Vultr, CloudVPN vérifie les offres disponibles dans la ville choisie avant de créer le VPS. Le plan configuré dans `VULTR_PLAN` reste éligible. Les plans VX1 avec NVMe `vx1-c-2c-4g-120s` et `vx1-g-2c-8g-120s` sont aussi pris en compte. CloudVPN choisit le tarif horaire le plus bas dans la région. À tarif égal, le premier plan configuré est prioritaire. Les variantes VX1 sans NVMe nécessitent un volume de démarrage séparé, que CloudVPN ne provisionne pas.
 
 ```sh
 chmod 600 .env
