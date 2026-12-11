@@ -73,9 +73,11 @@ export function useMutation() {
 export function Login({onLogin, startupError, retry}) {
   const login = useMutation();
   return <main className="login-screen">
-    <Card className="panel login-panel" aria-labelledby="login-title">
-      <Brand/>
-      <h1 id="login-title">Connexion</h1>
+    <Card className="login-panel" aria-labelledby="login-title">
+      <header>
+        <Brand/>
+        <h1 id="login-title">Connexion</h1>
+      </header>
       <form className="fields" onSubmit={event => {
         event.preventDefault();
         const body = formValues(event.currentTarget);

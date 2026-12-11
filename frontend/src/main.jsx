@@ -110,7 +110,7 @@ function Sidebar({account, view, theme, setTheme, onLogout, loggingOut, compact,
       </>}
     </Popover>
     <p className="build-version">
-      <span>{__BUILD_SHA__ || 'SHA inconnu'}</span>
+      <span>Version {__BUILD_SHA__ || 'inconnue'}</span>
     </p>
   </aside>;
 }

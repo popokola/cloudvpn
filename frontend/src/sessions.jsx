@@ -184,12 +184,16 @@ function SessionCard({session, location, macImport, reload, admin}) {
     <Feedback message={notice}/>
     <Feedback {...opening.notice}/>
     <Feedback {...deletion.notice}/>
-    {session.profile && qr && <div className="session-qr">
+    {session.profile && qr && <Card className="session-qr" aria-label="QR WireGuard privé">
       {qrError
         ? <Feedback message="Le QR est indisponible." error/>
         : <><img src={apiURL(path + '/qr')} crossOrigin="use-credentials" alt="QR WireGuard privé" onError={() => setQRError(true)}/>
-          <p className="hint">Ce QR contient une clé privée.</p></>}
-    </div>}
+          <div>
+            <h3>Importer le profil sur ton téléphone</h3>
+            <p className="muted">Scanne ce code depuis l’application WireGuard.</p>
+            <p className="hint">Ce QR contient une clé privée.</p>
+          </div></>}
+    </Card>}
   </Card>;
 }
 
