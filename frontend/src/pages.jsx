@@ -1,4 +1,5 @@
 import {useLayoutEffect, useRef, useState} from 'react';
+import {toast} from 'sonner';
 import {api, useQuery} from './state';
 import {Button, ButtonGroup, Card, Feedback, Input, NativeSelect} from './ui';
 
@@ -273,22 +274,6 @@ export function CreatePage({account, defaultRate, platform, locations = [], loca
                 <option value="local">Ce PC Linux · mode automatique</option>
               </NativeSelect>
             </label>}
-            {isVultr && valid && <section className="create-price" aria-labelledby="create-price-label" aria-live="polite">
-              <div className="create-price-box">
-                <h3 id="create-price-label">Coût estimé pour {durationLabel(hours)}</h3>
-                {quote?.plan && <p className="create-price-total">{dollars.format(quote.estimate_usd)}</p>}
-              </div>
-              {pricing.pending && <p className="muted">Vérification du tarif Vultr…</p>}
-              <Feedback message={pricing.error} error/>
-              {pricing.error && <Button onClick={pricing.reload}>Réessayer l’estimation</Button>}
-              {quote?.plan && <>
-                <p className="create-price-detail">{quote.plan} · {dollars.format(quote.hourly_usd)}/h</p>
-                <p className="create-price-detail">Simulation sur un mois · {dollars.format(quote.monthly_usd)}</p>
-                {quote.monthly_usd > 5 && <p className="create-price-warning">Attention, plus de 5 $ US/mois.</p>}
-                {!quote.allowed && <Feedback error message={`Toutes les offres Vultr compatibles à ${selected.Name} dépassent ${dollars.format(quote.budget_cents / 100)} pour cette durée.`}/>}
-              </>}
-              {quote && !quote.plan && <Feedback error message="Aucun plan Vultr compatible et tarifé dans cette ville."/>}
-            </section>}
           </div>
           <div className="create-confirm">
             <div className="create-confirm-info">
@@ -301,9 +286,27 @@ export function CreatePage({account, defaultRate, platform, locations = [], loca
               <Feedback message={sessions.error} error/>
               <Feedback {...create.notice}/>
             </div>
-            <Button type="submit" className="create-submit" variant="primary" disabled={!canCreate}>
-              {create.pending ? 'Création…' : 'Créer le VPN'}
-            </Button>
+            <div className="create-actions">
+              {isVultr && valid && <section className="create-price" aria-labelledby="create-price-label" aria-live="polite">
+                <Card className="create-price-box">
+                  <h3 id="create-price-label">Coût estimé pour {durationLabel(hours)}</h3>
+                  {quote?.plan && <p className="create-price-total">{dollars.format(quote.estimate_usd)}</p>}
+                </Card>
+                {pricing.pending && <p className="muted">Vérification du tarif Vultr…</p>}
+                <Feedback message={pricing.error} error/>
+                {pricing.error && <Button onClick={pricing.reload}>Réessayer l’estimation</Button>}
+                {quote?.plan && <>
+                  <p className="create-price-detail">{quote.plan} · {dollars.format(quote.hourly_usd)}/h</p>
+                  <p className="create-price-detail">Simulation sur un mois · {dollars.format(quote.monthly_usd)}</p>
+                  {quote.monthly_usd > 5 && <p className="create-price-warning">Dépasse le seuil de 5 $ US/mois.</p>}
+                  {!quote.allowed && <Feedback error message={`Toutes les offres Vultr compatibles à ${selected.Name} dépassent ${dollars.format(quote.budget_cents / 100)} pour cette durée.`}/>}
+                </>}
+                {quote && !quote.plan && <Feedback error message="Aucun plan Vultr compatible et tarifé dans cette ville."/>}
+              </section>}
+              <Button type="submit" className="create-submit" variant="primary" disabled={!canCreate}>
+                {create.pending ? 'Création…' : 'Créer le VPN'}
+              </Button>
+            </div>
           </div>
         </Card>
       </>}
@@ -378,10 +381,13 @@ export function VultrSettingsPage() {
       {settings.data && <form className="fields" onSubmit={event => {
         event.preventDefault();
         const values = formValues(event.currentTarget);
-        save.run(() => api('/me/preferences', {
-          method: 'PATCH',
-          body: {vultr_budget_cents: Math.round(Number(values.budget) * 100), vultr_default_plan: values.plan}
-        }), 'Réglages Vultr enregistrés.');
+        save.run(async () => {
+          await api('/me/preferences', {
+            method: 'PATCH',
+            body: {vultr_budget_cents: Math.round(Number(values.budget) * 100), vultr_default_plan: values.plan}
+          });
+          toast.success('Réglages Vultr enregistrés');
+        });
       }}>
         <label>Coût maximum par VPS pour la durée choisie ($ US)
           <Input name="budget" type="number" min="0.01" max="1000" step="0.01" required defaultValue={settings.data.budget_cents / 100}/>

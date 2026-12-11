@@ -4,6 +4,7 @@ import {Slot} from '@radix-ui/react-slot';
 import {cva} from 'class-variance-authority';
 import {clsx} from 'clsx';
 import {twMerge} from 'tailwind-merge';
+import {Toaster as Sonner} from 'sonner';
 
 function cn(...classes) {
   return twMerge(clsx(classes));
@@ -38,6 +39,18 @@ export function ButtonGroup({className, ...props}) {
 export function Card({className, ...props}) {
   return <section data-slot="card"
     className={cn('rounded-xl border border-border bg-card text-card-foreground shadow-xs', className)} {...props}/>;
+}
+
+export function Toaster({theme}) {
+  return <Sonner theme={theme} position="bottom-right" closeButton
+    containerAriaLabel="Notifications"
+    toastOptions={{closeButtonAriaLabel: 'Fermer la notification'}}
+    style={{
+      '--normal-bg': 'var(--card)',
+      '--normal-text': 'var(--card-foreground)',
+      '--normal-border': 'var(--border)',
+      '--border-radius': '10px'
+    }}/>;
 }
 
 export function Input({className, ...props}) {

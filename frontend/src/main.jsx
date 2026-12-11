@@ -1,10 +1,12 @@
 import {useState} from 'react';
 import {createRoot} from 'react-dom/client';
+import {toast} from 'sonner';
 import {api, useAccount, usePreferences, useQuery, useTheme, useView} from './state';
 import {BalancePage, Brand, CreatePage, Login, ProfilePage, VultrSettingsPage, displayName, useMutation} from './pages';
 import {AccountsPage, HistoryPage, NewAccountPage} from './admin';
 import {SessionsPage} from './sessions';
-import {Feedback, Popover} from './ui';
+import {Feedback, Popover, Toaster} from './ui';
+import 'sonner/dist/styles.css';
 import './style.css';
 
 const adminLinks = [
@@ -140,6 +142,7 @@ function Dashboard({account, setAccount, theme, setTheme}) {
         account={account} defaultRate={defaultRate} platform={platform.data} locations={locations.data} locationError={locations.error}
         reloadLocations={locations.reload} sessions={sessions} draft={preferences.draft} setDraft={preferences.setDraft}
         onCreated={() => {
+          toast.success('Création du VPN lancée', {description: 'Suis son avancement dans VPN actifs.'});
           sessions.reload();
           location.hash = 'sessions';
         }}/>}
@@ -163,7 +166,10 @@ function App() {
     return <main className="login-screen"><div className="startup" role="status"><Brand/><p>Chargement…</p></div></main>;
   }
   if (!account) return <Login onLogin={setAccount} startupError={error} retry={retry}/>;
-  return <Dashboard key={account.id} account={account} setAccount={setAccount} theme={theme} setTheme={setTheme}/>;
+  return <>
+    <Dashboard key={account.id} account={account} setAccount={setAccount} theme={theme} setTheme={setTheme}/>
+    <Toaster theme={theme}/>
+  </>;
 }
 
 createRoot(document.getElementById('root')).render(<App/>);
