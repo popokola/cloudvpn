@@ -274,15 +274,14 @@ export function CreatePage({account, defaultRate, platform, locations = [], loca
                 <option value="local">Ce PC Linux · mode automatique</option>
               </NativeSelect>
             </label>}
-            {isVultr && valid && <section className="create-price" aria-labelledby="create-price-label" aria-live="polite">
-              <Card className="create-price-box">
-                <h3 id="create-price-label">Coût estimé pour {durationLabel(hours)}</h3>
-                {quote?.plan && <p className="create-price-total">{dollars.format(quote.estimate_usd)}</p>}
-              </Card>
+            {isVultr && valid && <section className="create-price" aria-label={`Coût estimé pour ${durationLabel(hours)}`} aria-live="polite">
               {pricing.pending && <p className="muted">Vérification du tarif Vultr…</p>}
               <Feedback message={pricing.error} error/>
               {pricing.error && <Button onClick={pricing.reload}>Réessayer l’estimation</Button>}
               {quote?.plan && <>
+                <Card className="create-price-box">
+                  <p className="create-price-total">{dollars.format(quote.estimate_usd)}</p>
+                </Card>
                 <p className="create-price-detail">{quote.plan} · {dollars.format(quote.hourly_usd)}/h</p>
                 <p className="create-price-detail">Simulation sur un mois · {dollars.format(quote.monthly_usd)}</p>
                 {quote.monthly_usd > 5 && <p className="create-price-warning">Dépasse le seuil de 5 $ US/mois.</p>}
