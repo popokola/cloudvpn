@@ -217,6 +217,7 @@ func (a *dashboard) handler() http.Handler {
 	}))
 	mux.HandleFunc("GET /api/sessions", a.authenticated(false, a.listSessions))
 	mux.HandleFunc("GET /api/vultr/offers", a.authenticated(false, a.vultrOffers))
+	mux.HandleFunc("GET /api/location-prices", a.authenticated(false, a.listLocationPrices))
 	mux.HandleFunc("POST /api/sessions", a.authenticated(false, a.startSession))
 	mux.HandleFunc("DELETE /api/sessions/{name}", a.authenticated(false, a.stopSession))
 	mux.HandleFunc("POST /api/sessions/{name}/join", a.authenticated(false, a.joinSharedVPN))

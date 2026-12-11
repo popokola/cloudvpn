@@ -46,8 +46,9 @@ type vultrRates struct {
 type vultrPlan struct {
 	ID           string
 	Type         string
-	Storage      string                `json:"storage_type"`
-	OnDemand     bool                  `json:"deploy_ondemand"`
+	Storage      string `json:"storage_type"`
+	OnDemand     bool   `json:"deploy_ondemand"`
+	Locations    []string
 	LocationCost map[string]vultrRates `json:"location_cost"`
 	vultrRates
 }
