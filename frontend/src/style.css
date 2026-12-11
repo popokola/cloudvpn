@@ -207,7 +207,8 @@ fieldset { min-width: 0 }
 .duration-field-label { display: block; margin-bottom: 6px; font-size: .875rem; font-weight: 600 }
 .create-confirm { display: flex; align-items: center; justify-content: space-between; gap: 16px; border-top: 1px solid var(--border); margin-top: 20px; padding-top: 16px }
 .create-confirm-info { min-width: 0 }
-.create-price { grid-column: 2; display: grid; gap: 3px; width: fit-content; max-width: min(100%, 19rem); align-self: start; padding: 9px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--background) }
+.create-price { grid-column: 2; display: grid; gap: 3px; min-width: 0; align-self: start }
+.create-price-box { display: grid; gap: 3px; justify-self: start; margin-bottom: 4px; padding: 8px 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--background) }
 .create-price h3 { margin: 0; font-size: .875rem; font-weight: 600 }
 .create-price-total { font-size: 1.25rem; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums }
 .create-price-detail { color: var(--muted-foreground); font-size: .8125rem; overflow-wrap: anywhere }
