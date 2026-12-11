@@ -210,37 +210,56 @@ func TestSessionIsolationAndFilenames(t *testing.T) {
 	}
 }
 
-func TestVultrCannotCreateOverBudget(t *testing.T) {
+func TestVultrCatalogCacheAndFreshBudgetCheck(t *testing.T) {
 	a, owner, _, _ := testDashboard(t)
 	t.Setenv("VULTR_API_KEY", "test")
-	t.Setenv("VULTR_PLAN", "preferred,fallback")
+	t.Setenv("VULTR_PLAN", "")
 	t.Setenv("VULTR_OS_ID", "1")
 	old := client
+	var regionCalls, catalogCalls int
+	hourly := "0.5"
 	client = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		var body string
 		switch r.URL.Path {
-		case "/v2/regions/ams/availability":
-			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"available_plans":["too-expensive"]}`))}, nil
+		case "/v2/regions/ams/availability", "/v2/regions/nrt/availability":
+			regionCalls++
+			body = `{"available_plans":["vc2-test"]}`
 		case "/v2/plans":
-			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"plans":[{"id":"too-expensive","type":"vc2","storage_type":"local_storage","deploy_ondemand":true,"hourly_cost":1,"monthly_cost":100}]}`))}, nil
+			catalogCalls++
+			body = `{"plans":[{"id":"vc2-test","type":"vc2","storage_type":"local_storage","deploy_ondemand":true,"hourly_cost":` + hourly + `,"monthly_cost":100}]}`
 		default:
 			t.Errorf("unexpected Vultr request: %s %s", r.Method, r.URL.Path)
 			return &http.Response{StatusCode: 500, Body: http.NoBody}, nil
 		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})}
 	t.Cleanup(func() { client = old })
 
-	preview := dashboardRequest(a, owner.ID, "GET", "/api/vultr/estimate?location=ams&hours=1", "")
-	var estimate vultrQuote
-	if err := json.Unmarshal(preview.Body.Bytes(), &estimate); preview.Code != 200 || err != nil ||
-		estimate.Allowed || estimate.Estimate != 1 || estimate.BudgetCents != 95 {
-		t.Fatalf("estimate over budget: %d %s (%v)", preview.Code, preview.Body, err)
+	for _, location := range []string{"ams", "nrt"} {
+		r := dashboardRequest(a, owner.ID, "GET", "/api/vultr/offers?location="+location, "")
+		var options vultrOptions
+		if err := json.Unmarshal(r.Body.Bytes(), &options); r.Code != 200 || err != nil ||
+			options.Cheapest.estimate(1) != 0.5 || options.BudgetCents != 95 {
+			t.Fatalf("cached preview: %d %s (%v)", r.Code, r.Body, err)
+		}
 	}
+	if regionCalls != 2 || catalogCalls != 1 || time.Until(a.vultrCatalog.expires) <= 59*time.Minute {
+		t.Fatalf("preview used %d region calls and %d catalog calls, cache expires %s", regionCalls, catalogCalls, a.vultrCatalog.expires)
+	}
+
+	hourly = "1"
 	r := dashboardRequest(a, owner.ID, "POST", "/api/sessions", `{"location":"ams","hours":1}`)
-	if r.Code != http.StatusConflict || !strings.Contains(r.Body.String(), "0.95") {
-		t.Fatalf("plan over budget: %d %s", r.Code, r.Body)
+	if r.Code != http.StatusConflict || !strings.Contains(r.Body.String(), "0.95") || regionCalls != 3 || catalogCalls != 2 {
+		t.Fatalf("fresh budget check: %d %s, calls %d/%d", r.Code, r.Body, regionCalls, catalogCalls)
 	}
 	if len(a.db.Sessions) != 0 || len(a.db.History) != 0 {
-		t.Fatal("unavailable plan created a session or audit event")
+		t.Fatal("over-budget plan created a session or audit event")
+	}
+
+	a.vultrCatalog.expires = time.Now().Add(-time.Second)
+	r = dashboardRequest(a, owner.ID, "GET", "/api/vultr/offers?location=ams", "")
+	if r.Code != 200 || catalogCalls != 3 {
+		t.Fatalf("expired catalog was not refreshed: %d, calls %d", r.Code, catalogCalls)
 	}
 }
 
@@ -274,9 +293,10 @@ func TestVultrUsesLowestRegionalPriceIncludingVX1(t *testing.T) {
 		{vultrPolicy{95, "existing"}, "existing"},
 		{vultrPolicy{6, "vx1-g-2c-8g-120s"}, "vx1-c-2c-4g-120s"},
 	} {
-		quote, err := quoteVultr("ams", 1, tc.policy)
-		if err != nil || !quote.Allowed || quote.Plan != tc.want {
-			t.Fatalf("policy %+v: quote = %+v, err = %v", tc.policy, quote, err)
+		options, err := availableVultrOptions("ams", tc.policy, fetchVultrCatalog)
+		offer := options.selectOffer(1)
+		if err != nil || !offer.withinBudget(1, options.BudgetCents) || offer.Plan != tc.want {
+			t.Fatalf("policy %+v: offer = %+v, err = %v", tc.policy, offer, err)
 		}
 	}
 }

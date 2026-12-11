@@ -219,25 +219,25 @@ func (a *dashboard) startSession(w http.ResponseWriter, r *http.Request, u accou
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		return
 	}
-	var quote vultrQuote
+	var offer vultrOffer
 	var policy vultrPolicy
 	if location.Provider == "vultr" {
 		a.mu.Lock()
 		policy = a.vultrPolicyLocked()
 		a.mu.Unlock()
-		var err error
-		quote, err = quoteVultr(location.Region, input.Hours, policy)
+		options, err := availableVultrOptions(location.Region, policy, fetchVultrCatalog)
 		if err != nil {
 			log.Print(err)
 			http.Error(w, "Impossible de vérifier la disponibilité des plans Vultr. Réessaie dans un instant.", http.StatusServiceUnavailable)
 			return
 		}
-		if quote.Plan == "" {
+		offer = options.selectOffer(input.Hours)
+		if offer.Plan == "" {
 			http.Error(w, fmt.Sprintf("Aucun plan Vultr compatible et tarifé n’est disponible à %s.", location.Name), http.StatusConflict)
 			return
 		}
-		if !quote.Allowed {
-			http.Error(w, fmt.Sprintf("Toutes les offres Vultr compatibles à %s dépassent le plafond de %.2f $ US pour %d h.", location.Name, float64(quote.BudgetCents)/100, input.Hours), http.StatusConflict)
+		if !offer.withinBudget(input.Hours, options.BudgetCents) {
+			http.Error(w, fmt.Sprintf("Toutes les offres Vultr compatibles à %s dépassent le plafond de %.2f $ US pour %d h.", location.Name, float64(options.BudgetCents)/100, input.Hours), http.StatusConflict)
 			return
 		}
 	}
@@ -304,7 +304,7 @@ func (a *dashboard) startSession(w http.ResponseWriter, r *http.Request, u accou
 		return
 	}
 	a.jobs[s.Name] = "create"
-	go a.provision(s, userData, quote.Plan)
+	go a.provision(s, userData, offer.Plan)
 	w.WriteHeader(http.StatusAccepted)
 }
 

@@ -40,21 +40,22 @@ type store struct {
 }
 
 type dashboard struct {
-	mu          sync.Mutex
-	db          store
-	dir         string
-	host        string
-	local       bool
-	trustFly    bool
-	httpsProxy  bool
-	webOrigins  []string
-	jobs        map[string]string
-	agents      map[string]agentState
-	agentOrigin string
-	login       map[string]loginSession
-	attempts    map[string]loginAttempts
-	hashWorkers chan struct{}
-	turso       *tursoStore
+	mu           sync.Mutex
+	db           store
+	dir          string
+	host         string
+	local        bool
+	trustFly     bool
+	httpsProxy   bool
+	webOrigins   []string
+	jobs         map[string]string
+	agents       map[string]agentState
+	agentOrigin  string
+	login        map[string]loginSession
+	attempts     map[string]loginAttempts
+	hashWorkers  chan struct{}
+	turso        *tursoStore
+	vultrCatalog vultrCatalogCache
 }
 
 func openStore(dir, host string, local, trustFly bool) (*dashboard, error) {
@@ -215,7 +216,7 @@ func (a *dashboard) handler() http.Handler {
 		reply(w, locations)
 	}))
 	mux.HandleFunc("GET /api/sessions", a.authenticated(false, a.listSessions))
-	mux.HandleFunc("GET /api/vultr/estimate", a.authenticated(false, a.estimateVultr))
+	mux.HandleFunc("GET /api/vultr/offers", a.authenticated(false, a.vultrOffers))
 	mux.HandleFunc("POST /api/sessions", a.authenticated(false, a.startSession))
 	mux.HandleFunc("DELETE /api/sessions/{name}", a.authenticated(false, a.stopSession))
 	mux.HandleFunc("POST /api/sessions/{name}/join", a.authenticated(false, a.joinSharedVPN))

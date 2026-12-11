@@ -208,7 +208,8 @@ fieldset { min-width: 0 }
 .create-confirm { display: flex; align-items: center; justify-content: space-between; gap: 16px; border-top: 1px solid var(--border); margin-top: 20px; padding-top: 16px }
 .create-confirm-info { min-width: 0 }
 .create-price { grid-column: 2; display: grid; justify-items: end; gap: 3px; min-width: 0; align-self: start; text-align: right }
-.create-price-box { margin-bottom: 4px; padding: 8px 11px; border-radius: 8px; background: var(--background) }
+.create-price-box { display: flex; align-items: baseline; gap: 10px; margin-bottom: 4px; padding: 8px 11px; border-radius: 8px; background: var(--background) }
+.create-price-label { color: var(--muted-foreground); font-size: .875rem; font-weight: 600 }
 .create-price-total { font-size: 1.25rem; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums }
 .create-price-detail { color: var(--muted-foreground); font-size: .8125rem; overflow-wrap: anywhere }
 .create-price-warning { color: var(--price-warning); font-size: .8125rem; font-weight: 600 }

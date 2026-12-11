@@ -24,7 +24,7 @@ Il faut Go 1.25 ou plus récent et Node.js 22 ou plus récent. Copie `.env.examp
 
 Dans **Administration → Réglages**, définis le plafond Vultr par VPS pour la durée sélectionnée (par défaut 0,95 $ US) et le plan préféré. Avant le premier enregistrement, CloudVPN reprend le premier ID de l’ancienne variable `VULTR_PLAN` si elle est renseignée. Un champ vide active le choix du moins cher à chaque création.
 
-CloudVPN compare les offres Cloud Compute avec stockage local et IPv4, les deux variantes VX1 NVMe et, s’il est compatible, le plan préféré. Il retient le plan préféré disponible dans le budget ou l’offre compatible disponible la moins chère. L’estimation multiplie le tarif horaire régional par la durée, hors remises, taxes et frais annexes. Un avertissement s’affiche au-delà de 5 $ US par mois au tarif catalogue. L’API vérifie à nouveau la disponibilité et le plafond avant la création.
+CloudVPN compare les offres Cloud Compute avec stockage local et IPv4, les deux variantes VX1 NVMe et, s’il est compatible, le plan préféré. Il retient le plan préféré disponible dans le budget ou l’offre compatible disponible la moins chère. Au choix de la ville, CloudVPN vérifie la disponibilité régionale et utilise un catalogue tarifaire conservé une heure. Le formulaire recalcule le total quand la durée change, hors remises, taxes et frais annexes. Un avertissement s’affiche au-delà de 5 $ US par mois au tarif catalogue. À la création, l’API recharge les prix et les disponibilités en direct pour vérifier le plafond.
 
 ```sh
 chmod 600 .env

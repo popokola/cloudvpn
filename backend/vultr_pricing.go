@@ -8,8 +8,9 @@ import (
 	"net/url"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
+	"sync"
+	"time"
 )
 
 const defaultVultrBudgetCents = 95
@@ -51,21 +52,39 @@ type vultrPlan struct {
 	vultrRates
 }
 
-type vultrQuote struct {
-	Plan        string  `json:"plan"`
-	Hourly      float64 `json:"hourly_usd"`
-	Monthly     float64 `json:"monthly_usd"`
-	Estimate    float64 `json:"estimate_usd"`
-	BudgetCents int     `json:"budget_cents"`
-	Allowed     bool    `json:"allowed"`
+type vultrOffer struct {
+	Plan    string  `json:"plan"`
+	Hourly  float64 `json:"hourly_usd"`
+	Monthly float64 `json:"monthly_usd"`
 }
 
-func (p vultrPlan) quote(region string, hours int64, policy vultrPolicy) (vultrQuote, bool) {
+type vultrOptions struct {
+	BudgetCents int        `json:"budget_cents"`
+	Preferred   vultrOffer `json:"preferred,omitzero"`
+	Cheapest    vultrOffer `json:"cheapest,omitzero"`
+}
+
+func (offer vultrOffer) estimate(hours int64) float64 {
+	return math.Round(offer.Hourly*float64(hours)*1e6) / 1e6
+}
+
+func (offer vultrOffer) withinBudget(hours int64, cents int) bool {
+	return offer.Plan != "" && offer.estimate(hours)*100 <= float64(cents)+1e-8
+}
+
+func (options vultrOptions) selectOffer(hours int64) vultrOffer {
+	if options.Preferred.withinBudget(hours, options.BudgetCents) {
+		return options.Preferred
+	}
+	return options.Cheapest
+}
+
+func (p vultrPlan) offer(region string, policy vultrPolicy) (vultrOffer, bool) {
 	vx1 := p.ID == "vx1-c-2c-4g-120s" || p.ID == "vx1-g-2c-8g-120s"
 	if !p.OnDemand || (!vx1 && p.Type != "vc2" && p.ID != policy.PreferredPlan) ||
 		(p.Storage != "local_storage" && p.Storage != "local_and_block_storage") ||
 		strings.Contains(p.ID, "-v6") || strings.Contains(p.ID, "-free") {
-		return vultrQuote{}, false
+		return vultrOffer{}, false
 	}
 	hourly, monthly := p.Hourly, p.Monthly
 	local := p.LocationCost[region]
@@ -76,69 +95,101 @@ func (p vultrPlan) quote(region string, hours int64, policy vultrPolicy) (vultrQ
 		monthly = local.Monthly
 	}
 	if hourly == nil || monthly == nil || *hourly <= 0 || *monthly <= 0 {
-		return vultrQuote{}, false
+		return vultrOffer{}, false
 	}
-	estimate := math.Round(*hourly*float64(hours)*1e6) / 1e6
-	return vultrQuote{p.ID, *hourly, *monthly, estimate, policy.BudgetCents, estimate*100 <= float64(policy.BudgetCents)+1e-8}, true
+	return vultrOffer{p.ID, *hourly, *monthly}, true
 }
 
-func quoteVultr(region string, hours int64, policy vultrPolicy) (vultrQuote, error) {
-	var availability struct {
-		Plans []string `json:"available_plans"`
+type vultrCatalogCache struct {
+	mu      sync.Mutex
+	plans   []vultrPlan
+	expires time.Time
+}
+
+// Preview requests share the cached catalog. Creation fetches a fresh catalog independently.
+func (cache *vultrCatalogCache) get() ([]vultrPlan, error) {
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	if time.Now().Before(cache.expires) {
+		return cache.plans, nil
 	}
-	if err := api("vultr", http.MethodGet, "/regions/"+url.PathEscape(region)+"/availability", nil, &availability); err != nil {
-		return vultrQuote{}, err
+	plans, err := fetchVultrCatalog()
+	if err != nil {
+		return nil, err
 	}
-	if availability.Plans == nil {
-		return vultrQuote{}, fmt.Errorf("Vultr : réponse de disponibilité sans liste de plans")
-	}
-	best := vultrQuote{BudgetCents: policy.BudgetCents}
+	cache.plans = plans
+	cache.expires = time.Now().Add(time.Hour)
+	return plans, nil
+}
+
+func fetchVultrCatalog() ([]vultrPlan, error) {
+	var plans []vultrPlan
 	query := url.Values{"type": {"all"}, "per_page": {"500"}}
 	seen := make(map[string]bool)
-	for len(availability.Plans) > 0 {
+	for {
 		var catalog struct {
 			Plans []vultrPlan
 			Meta  struct{ Links struct{ Next string } }
 		}
 		if err := api("vultr", http.MethodGet, "/plans?"+query.Encode(), nil, &catalog); err != nil {
-			return vultrQuote{}, err
+			return nil, err
 		}
-		for _, plan := range catalog.Plans {
-			if !slices.Contains(availability.Plans, plan.ID) {
-				continue
-			}
-			candidate, eligible := plan.quote(region, hours, policy)
-			if !eligible {
-				continue
-			}
-			if candidate.Allowed && candidate.Plan == policy.PreferredPlan {
-				return candidate, nil
-			}
-			if best.Plan == "" || candidate.Estimate < best.Estimate ||
-				(candidate.Estimate == best.Estimate && (candidate.Monthly < best.Monthly ||
-					(candidate.Monthly == best.Monthly && candidate.Plan < best.Plan))) {
-				best = candidate
-			}
+		if catalog.Plans == nil {
+			return nil, fmt.Errorf("Vultr : réponse du catalogue sans liste de plans")
 		}
+		plans = append(plans, catalog.Plans...)
 		next := catalog.Meta.Links.Next
 		if next == "" {
-			break
+			return plans, nil
 		}
 		if seen[next] {
-			return vultrQuote{}, fmt.Errorf("Vultr : pagination du catalogue de plans invalide")
+			return nil, fmt.Errorf("Vultr : pagination du catalogue de plans invalide")
 		}
 		seen[next] = true
 		query.Set("cursor", next)
 	}
-	return best, nil
 }
 
-func (a *dashboard) estimateVultr(w http.ResponseWriter, r *http.Request, u account) {
-	hours, err := strconv.ParseInt(r.URL.Query().Get("hours"), 10, 64)
-	if err != nil || !validHours(hours, u.Admin) {
-		http.Error(w, "Durée du VPS invalide.", http.StatusBadRequest)
-		return
+func availableVultrOptions(region string, policy vultrPolicy, catalog func() ([]vultrPlan, error)) (vultrOptions, error) {
+	var availability struct {
+		Plans []string `json:"available_plans"`
 	}
+	if err := api("vultr", http.MethodGet, "/regions/"+url.PathEscape(region)+"/availability", nil, &availability); err != nil {
+		return vultrOptions{}, err
+	}
+	if availability.Plans == nil {
+		return vultrOptions{}, fmt.Errorf("Vultr : réponse de disponibilité sans liste de plans")
+	}
+	options := vultrOptions{BudgetCents: policy.BudgetCents}
+	if len(availability.Plans) == 0 {
+		return options, nil
+	}
+	plans, err := catalog()
+	if err != nil {
+		return vultrOptions{}, err
+	}
+	for _, plan := range plans {
+		if !slices.Contains(availability.Plans, plan.ID) {
+			continue
+		}
+		candidate, eligible := plan.offer(region, policy)
+		if !eligible {
+			continue
+		}
+		if candidate.Plan == policy.PreferredPlan {
+			options.Preferred = candidate
+		}
+		best := options.Cheapest
+		if best.Plan == "" || candidate.Hourly < best.Hourly ||
+			(candidate.Hourly == best.Hourly && (candidate.Monthly < best.Monthly ||
+				(candidate.Monthly == best.Monthly && candidate.Plan < best.Plan))) {
+			options.Cheapest = candidate
+		}
+	}
+	return options, nil
+}
+
+func (a *dashboard) vultrOffers(w http.ResponseWriter, r *http.Request, _ account) {
 	locationID := r.URL.Query().Get("location")
 	for _, location := range locations {
 		if location.ID != locationID || location.Provider != "vultr" {
@@ -151,13 +202,14 @@ func (a *dashboard) estimateVultr(w http.ResponseWriter, r *http.Request, u acco
 		a.mu.Lock()
 		policy := a.vultrPolicyLocked()
 		a.mu.Unlock()
-		quote, err := quoteVultr(location.Region, hours, policy)
+		options, err := availableVultrOptions(location.Region, policy, a.vultrCatalog.get)
 		if err != nil {
 			log.Print(err)
 			http.Error(w, "Impossible de vérifier les offres Vultr. Réessaie dans un instant.", http.StatusServiceUnavailable)
 			return
 		}
-		reply(w, quote)
+		w.Header().Set("Cache-Control", "no-store")
+		reply(w, options)
 		return
 	}
 	http.Error(w, "Destination Vultr inconnue.", http.StatusBadRequest)

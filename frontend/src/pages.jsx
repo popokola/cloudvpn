@@ -8,6 +8,17 @@ export const date = new Intl.DateTimeFormat('fr', {dateStyle: 'medium', timeStyl
 
 const countries = new Intl.DisplayNames(['fr'], {type: 'region'});
 const dollars = new Intl.NumberFormat('fr', {style: 'currency', currency: 'USD', maximumFractionDigits: 6});
+const estimatedCost = (offer, hours) => Math.round(offer.hourly_usd * hours * 1e6) / 1e6;
+
+function vultrQuote(options, hours) {
+  if (!options) return null;
+  const {preferred, cheapest, budget_cents} = options;
+  const withinBudget = offer => offer && estimatedCost(offer, hours) * 100 <= budget_cents + 1e-8;
+  const offer = withinBudget(preferred) ? preferred : cheapest;
+  return offer
+    ? {...offer, budget_cents, estimate_usd: estimatedCost(offer, hours), allowed: withinBudget(offer)}
+    : {budget_cents, allowed: false};
+}
 const continents = {
   US: 'Amérique du Nord', NL: 'Europe', GB: 'Europe', IT: 'Europe',
   DE: 'Europe', FI: 'Europe', JP: 'Asie-Pacifique', AU: 'Asie-Pacifique'
@@ -140,10 +151,10 @@ export function CreatePage({account, defaultRate, platform, locations = [], loca
   const mode = !useShared && platform?.automatic ? draft.mode || 'local' : 'mobile';
   const update = setDraft;
   const isVultr = selected?.Provider === 'vultr';
-  const pricing = useQuery(isVultr && step === 2 && valid
-    ? '/vultr/estimate?' + new URLSearchParams({location: selected.ID, hours})
+  const pricing = useQuery(isVultr
+    ? '/vultr/offers?' + new URLSearchParams({location: selected.ID})
     : null);
-  const quote = pricing.data;
+  const quote = valid ? vultrQuote(pricing.data, hours) : null;
   const canCreate = selected && valid && validRate && sessions.data && !atLimit && !create.pending
     && (!isVultr || (quote?.allowed && !pricing.pending && !pricing.error));
   const durationPresets = [1, 2, 4, 24].filter(duration => duration <= account.max_hours);
@@ -280,6 +291,7 @@ export function CreatePage({account, defaultRate, platform, locations = [], loca
               {pricing.error && <Button onClick={pricing.reload}>Réessayer l’estimation</Button>}
               {quote?.plan && <>
                 <Card className="create-price-box">
+                  <span className="create-price-label">Total :</span>
                   <p className="create-price-total">{dollars.format(quote.estimate_usd)}</p>
                 </Card>
                 <p className="create-price-detail">{quote.plan} · {dollars.format(quote.hourly_usd)}/h</p>
