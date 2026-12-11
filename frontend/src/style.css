@@ -163,12 +163,13 @@ fieldset { min-width: 0 }
 .panel { padding: 24px; min-width: 0 }
 .section-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 22px }
 .destination-controls, .destination-sort { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px }
+.destination-controls { --destination-button-height: 29px; --destination-control-padding: 4px }
 .destination-sort { color: var(--muted-foreground); font-size: .8125rem }
-.destination-sort select { margin: 0; min-height: 36px }
+.destination-sort select { height: calc(var(--destination-button-height) + 2 * var(--destination-control-padding)); min-height: 0; margin: 0; padding-block: 0; font-size: .875rem }
 .destination-price-status { margin-bottom: 12px }
 .destination-price { margin-top: 1px; font-variant-numeric: tabular-nums }
-.providers { display: inline-flex; gap: 3px; background: var(--muted); padding: 4px; border-radius: 10px }
-.provider { color: var(--muted-foreground); min-height: 29px; padding: 4px 10px }
+.providers { display: inline-flex; gap: 3px; background: var(--muted); padding: var(--destination-control-padding); border-radius: 10px }
+.provider { color: var(--muted-foreground); min-height: var(--destination-button-height); padding: 4px 10px }
 .provider[aria-pressed="true"] { background: var(--card); color: var(--foreground); box-shadow: 0 1px 3px #0002 }
 .create-mobile { display: none }
 .create-step { animation: cloudvpn-enter 170ms ease-out both }
@@ -425,7 +426,7 @@ fieldset { min-width: 0 }
   .create-mobile { display: revert }
   .create-layout .section-head { display: grid; gap: 12px; margin-bottom: 16px }
   .create-layout .providers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px }
-  .destination-controls { display: grid }
+  .destination-controls { display: grid; --destination-button-height: 44px }
   .destination-sort { justify-content: space-between }
   .create-view .intro { margin: 10px 0 20px }
   .create-layout .panel { padding: clamp(14px, 4vw, 20px) }

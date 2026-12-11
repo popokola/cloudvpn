@@ -133,13 +133,9 @@ export function CreatePage({account, defaultRate, platform, locations = [], loca
     if (!groups.has(continent)) groups.set(continent, []);
     groups.get(continent).push(location);
   }
-  if (sort !== 'region') {
+  if (byPrice) {
     for (const group of groups.values()) {
-      group.sort((a, b) => {
-        const byCity = compareCities(a.Name, b.Name);
-        if (!byPrice) return byCity;
-        return (priceByID?.[a.ID] ?? Infinity) - (priceByID?.[b.ID] ?? Infinity) || byCity;
-      });
+      group.sort((a, b) => (priceByID?.[a.ID] ?? Infinity) - (priceByID?.[b.ID] ?? Infinity) || compareCities(a.Name, b.Name));
     }
   }
   const atLimit = !account.admin && sessions.data?.some(session => session.status !== 'create-rejected');
@@ -209,7 +205,6 @@ export function CreatePage({account, defaultRate, platform, locations = [], loca
               <span>Trier par</span>
               <NativeSelect value={sort} onChange={event => setSort(event.target.value)}>
                 <option value="region">Région</option>
-                <option value="alphabetical">Ville A–Z</option>
                 <option value="price">Prix croissant</option>
               </NativeSelect>
             </label>
