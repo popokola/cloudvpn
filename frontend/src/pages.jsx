@@ -401,7 +401,7 @@ export function ProfilePage({account, onAccount}) {
   </section>;
 }
 
-export function BalancePage() {
+export function BalancePage({linodeConfigured}) {
   const balance = useQuery('/admin/balance');
   const info = balance.data;
   const money = info && new Intl.NumberFormat('fr', {style: 'currency', currency: info.currency});
@@ -420,7 +420,11 @@ export function BalancePage() {
         <div><dt>Frais en attente</dt><dd>{money.format(info.pending_charges)}</dd></div>
       </dl>}
     </Card>
-    <a className="provider-billing" href="https://console.hetzner.com/" target="_blank" rel="noopener noreferrer">Facturation dans la console Hetzner</a>
+    <div className="provider-billing-links">
+      <a className="provider-billing" href="https://console.hetzner.com/" target="_blank" rel="noopener noreferrer">Facturation dans la console Hetzner</a>
+      {linodeConfigured && <a className="provider-billing" href="https://cloud.linode.com/account/billing"
+        target="_blank" rel="noopener noreferrer">Facturation dans la console Linode</a>}
+    </div>
   </section>;
 }
 

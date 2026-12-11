@@ -155,7 +155,7 @@ function Dashboard({account, setAccount, theme, setTheme}) {
       {view === 'accounts' && <AccountsPage account={account}/>}
       {view === 'account-new' && <NewAccountPage/>}
       {view === 'history' && <HistoryPage account={account}/>}
-      {view === 'balance' && <BalancePage/>}
+      {view === 'balance' && <BalancePage linodeConfigured={platform.data?.linode}/>}
       {view === 'settings' && <ProviderSettingsPage/>}
     </main>
   </div>;
