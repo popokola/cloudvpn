@@ -127,18 +127,20 @@ export function CreatePage({account, defaultRate, platform, locations = [], loca
   const priceFormat = cityPrices.data && new Intl.NumberFormat('fr', {
     style: 'currency', currency: cityPrices.data.currency, maximumFractionDigits: 6
   });
-  if (sort !== 'region') {
-    options.sort((a, b) => {
-      const byCity = compareCities(a.Name, b.Name);
-      if (!byPrice) return byCity;
-      return (priceByID?.[a.ID] ?? Infinity) - (priceByID?.[b.ID] ?? Infinity) || byCity;
-    });
-  }
   const groups = new Map();
   for (const location of options) {
-    const continent = sort === 'region' ? continents[location.Country] || 'Autres destinations' : '';
+    const continent = continents[location.Country] || 'Autres destinations';
     if (!groups.has(continent)) groups.set(continent, []);
     groups.get(continent).push(location);
+  }
+  if (sort !== 'region') {
+    for (const group of groups.values()) {
+      group.sort((a, b) => {
+        const byCity = compareCities(a.Name, b.Name);
+        if (!byPrice) return byCity;
+        return (priceByID?.[a.ID] ?? Infinity) - (priceByID?.[b.ID] ?? Infinity) || byCity;
+      });
+    }
   }
   const atLimit = !account.admin && sessions.data?.some(session => session.status !== 'create-rejected');
   const [duration, setDuration] = useState(() => {
@@ -221,8 +223,8 @@ export function CreatePage({account, defaultRate, platform, locations = [], loca
           <Button onClick={cityPrices.reload}>Réessayer les tarifs</Button>
         </div>}
         {selected && <div className="destination-list" role="region" aria-label="Destinations disponibles" tabIndex={0}>
-          {[...groups].map(([continent, group]) => <fieldset className="region" key={continent} aria-label={continent ? undefined : 'Villes'}>
-            {continent && <legend>{continent}</legend>}
+          {[...groups].map(([continent, group]) => <fieldset className="region" key={continent}>
+            <legend>{continent}</legend>
             <div className="cards">
               {group.map(location => <label className="card" key={location.ID}>
                 <input type="radio" name="location" value={location.ID} checked={selected?.ID === location.ID}
