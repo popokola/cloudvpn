@@ -210,10 +210,23 @@ func (a *dashboard) handler() http.Handler {
 	mux.HandleFunc("PATCH /api/me", a.authenticated(false, a.updateAccount))
 	mux.HandleFunc("PATCH /api/me/preferences", a.authenticated(false, a.updatePreferences))
 	mux.HandleFunc("GET /api/platform", a.authenticated(false, func(w http.ResponseWriter, r *http.Request, user account) {
-		reply(w, map[string]bool{"mac_import": a.local && runtime.GOOS == "darwin", "automatic": a.local && user.Admin && runtime.GOOS == "linux", "shared_vpn": user.Admin && a.agentOrigin != ""})
+		reply(w, map[string]bool{"mac_import": a.local && runtime.GOOS == "darwin", "automatic": a.local && user.Admin && runtime.GOOS == "linux", "shared_vpn": user.Admin && a.agentOrigin != "", "linode": validateProvider("linode") == nil})
 	}))
 	mux.HandleFunc("GET /api/locations", a.authenticated(false, func(w http.ResponseWriter, r *http.Request, user account) {
 		reply(w, locations)
+	}))
+	mux.HandleFunc("GET /api/linode/locations", a.authenticated(false, func(w http.ResponseWriter, r *http.Request, user account) {
+		if err := validateProvider("linode"); err != nil {
+			http.Error(w, err.Error(), http.StatusServiceUnavailable)
+			return
+		}
+		catalog, err := linodeCatalog.get()
+		if err != nil {
+			log.Print(err)
+			http.Error(w, "Le catalogue Linode est temporairement indisponible.", http.StatusServiceUnavailable)
+			return
+		}
+		reply(w, catalog.locations)
 	}))
 	mux.HandleFunc("GET /api/sessions", a.authenticated(false, a.listSessions))
 	mux.HandleFunc("GET /api/vultr/offers", a.authenticated(false, a.vultrOffers))
@@ -236,6 +249,14 @@ func (a *dashboard) handler() http.Handler {
 	mux.HandleFunc("GET /api/admin/vultr-settings", a.authenticated(true, func(w http.ResponseWriter, r *http.Request, user account) {
 		policy := user.Preferences.vultrPolicy()
 		reply(w, map[string]any{"budget_cents": policy.BudgetCents, "default_plan": policy.PreferredPlan})
+	}))
+	mux.HandleFunc("GET /api/admin/providers", a.authenticated(true, func(w http.ResponseWriter, r *http.Request, user account) {
+		policy := user.Preferences.vultrPolicy()
+		reply(w, map[string]any{
+			"vultr":   map[string]any{"configured": validateProvider("vultr") == nil, "budget_cents": policy.BudgetCents, "default_plan": policy.PreferredPlan},
+			"hetzner": map[string]any{"configured": validateProvider("hetzner") == nil, "default_plan": env("HCLOUD_SERVER_TYPE", "cx23")},
+			"linode":  map[string]any{"configured": validateProvider("linode") == nil, "default_plan": linodePlan()},
+		})
 	}))
 	var csrf http.CrossOriginProtection
 	for _, origin := range a.webOrigins {

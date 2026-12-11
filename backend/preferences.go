@@ -91,7 +91,7 @@ func (a *dashboard) updatePreferences(w http.ResponseWriter, r *http.Request, us
 	}
 	hours, hourErr := strconv.Atoi(p.Hours)
 	if (p.Theme != "" && p.Theme != "light" && p.Theme != "dark" && p.Theme != "system") ||
-		(p.Provider != "" && p.Provider != "vultr" && p.Provider != "hetzner") ||
+		(p.Provider != "" && p.Provider != "vultr" && p.Provider != "hetzner" && p.Provider != "linode") ||
 		(p.Mode != "" && p.Mode != "local" && p.Mode != "mobile") || len(p.Location) > 40 ||
 		(p.Hours != "" && (hourErr != nil || hours < 0 || hours > 9999)) {
 		http.Error(w, "Préférences invalides.", http.StatusBadRequest)

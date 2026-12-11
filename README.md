@@ -1,6 +1,6 @@
 # CloudVPN Go
 
-CloudVPN est un tableau de bord multi-utilisateur pour créer des VPS WireGuard temporaires sur Vultr ou Hetzner. Chaque utilisateur standard peut avoir un seul VPS à la fois, pendant quatre heures maximum. L’administrateur peut créer plusieurs VPS et choisir une durée allant jusqu’à 32 jours. Il gère les comptes, consulte les sessions de tous les utilisateurs, peut supprimer des VPS et voit le journal des créations et des suppressions. Chaque profil WireGuard est accessible à son propriétaire.
+CloudVPN est un tableau de bord multi-utilisateur pour créer des VPS WireGuard temporaires sur Vultr, Hetzner ou Linode. Chaque utilisateur standard peut avoir un seul VPS à la fois, pendant quatre heures maximum. L’administrateur peut créer plusieurs VPS et choisir une durée allant jusqu’à 32 jours. Il gère les comptes, consulte les sessions de tous les utilisateurs, peut supprimer des VPS et voit le journal des créations et des suppressions. Chaque profil WireGuard est accessible à son propriétaire.
 
 ## Client desktop
 
@@ -21,6 +21,7 @@ Il faut Go 1.25 ou plus récent et Node.js 22 ou plus récent. Copie `.env.examp
 | `CLOUDVPN_ADMIN_EMAIL`, `CLOUDVPN_ADMIN_PASSWORD` | Premier compte administrateur. Choisis un mot de passe d’au moins 12 caractères. Après le premier démarrage, les changements se font dans **Mon profil**. |
 | `VULTR_API_KEY`, `VULTR_OS_ID` | Clé API Vultr et ID de l’image Ubuntu 24.04. |
 | `HCLOUD_TOKEN`, `HCLOUD_SERVER_TYPE` | Jeton de projet Hetzner en lecture et écriture. Le type par défaut est `cx23`. |
+| `LINODE_TOKEN`, `LINODE_PLAN` | Jeton Linode avec accès en lecture et écriture aux instances. Le plan par défaut est `g6-nanode-1`. |
 
 Dans **Administration → Réglages**, définis le plafond Vultr par VPS pour la durée sélectionnée (par défaut 0,95 $ US) et le plan préféré. Avant le premier enregistrement, CloudVPN reprend le premier ID de l’ancienne variable `VULTR_PLAN` si elle est renseignée. Un champ vide active le choix du moins cher à chaque création.
 
@@ -166,6 +167,18 @@ docker buildx build \
 Après publication manuelle, redéploie l’application Compose dans Coolify pour qu’elle récupère les images actualisées.
 
 Pour l’API Vultr, autorise l’adresse publique **de sortie du serveur Coolify** dans la liste d’accès Vultr. Vérifie la connexion depuis **Administration → Solde**.
+
+## Activer Linode dans Coolify
+
+1. Dans Akamai Cloud Manager, crée un jeton API pour un utilisateur autorisé à créer, consulter et supprimer les instances. Donne au jeton l’accès `linodes:read_write`.
+2. Dans les variables du service API CloudVPN, renseigne `LINODE_TOKEN`. Le plan `LINODE_PLAN` est facultatif et vaut `g6-nanode-1` par défaut. Si tu as collé Compose dans Coolify, actualise-le pour transmettre les deux variables au conteneur API.
+3. Redéploie les images web et API du même commit. Vérifie **Administration → Réglages**, puis choisis Linode et une destination dans **Créer un VPN**.
+
+CloudVPN crée à la demande une instance Ubuntu 24.04 et l’initialise avec WireGuard via cloud-init. Le catalogue Linode est mis en cache pendant dix minutes. CloudVPN affiche une entrée par ville parmi les régions principales opérationnelles compatibles avec cloud-init où le plan est disponible. Si plusieurs sites conviennent, CloudVPN retient celui au tarif horaire le plus bas et affiche ce tarif. Les réglages affichent les plans configurés pour Hetzner et Linode. Leurs valeurs se changent dans les variables du service API.
+
+Pour chaque nouveau VPS, CloudVPN enregistre une suppression prévue une minute avant la durée demandée. Pour une heure, le compte à rebours part du moment de la demande et vise 59 minutes, provisionnement inclus. Linode continue de facturer une instance éteinte. La suppression met fin à la facturation. Une indisponibilité de l’API ou un `429` qui dépasse la marge peut entraîner une heure supplémentaire.
+
+La file Linode donne la priorité aux suppressions en attente, espace les créations d’au moins 1,5 seconde et respecte `Retry-After` sur les `429`. Les suppressions à retenter restent enregistrées avec la session. Garde une seule réplique de l’API CloudVPN pour la même base. [Documentation sur les limites Linode](https://techdocs.akamai.com/linode-api/reference/rate-limits)
 
 ## VPN partagés
 

@@ -1,10 +1,8 @@
 import {execFileSync} from 'node:child_process';
-import {readFileSync} from 'node:fs';
 import {defineConfig, loadEnv} from 'vite';
 import tailwindcss from '@tailwindcss/vite';
 
 const localAPI = 'http://127.0.0.1:8080';
-const version = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version;
 
 function buildSHA(value) {
   if (!value) {
@@ -27,7 +25,6 @@ export default defineConfig(({mode}) => {
   return {
     plugins: [tailwindcss()],
     define: {
-      __APP_VERSION__: JSON.stringify(version),
       __BUILD_SHA__: JSON.stringify(buildSHA(VITE_BUILD_SHA))
     },
     esbuild: {jsx: 'automatic'},

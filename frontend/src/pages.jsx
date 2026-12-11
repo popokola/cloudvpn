@@ -3,7 +3,7 @@ import {toast} from 'sonner';
 import {api, useQuery} from './state';
 import {Button, ButtonGroup, Card, Feedback, Input, NativeSelect} from './ui';
 
-export const providerNames = {vultr: 'Vultr', hetzner: 'Hetzner'};
+export const providerNames = {vultr: 'Vultr', hetzner: 'Hetzner', linode: 'Linode'};
 export const date = new Intl.DateTimeFormat('fr', {dateStyle: 'medium', timeStyle: 'short'});
 
 const countries = new Intl.DisplayNames(['fr'], {type: 'region'});
@@ -22,7 +22,9 @@ function vultrQuote(options, hours) {
 }
 const continents = {
   US: 'Amérique du Nord', NL: 'Europe', GB: 'Europe', IT: 'Europe',
-  DE: 'Europe', FI: 'Europe', JP: 'Asie-Pacifique', AU: 'Asie-Pacifique'
+  DE: 'Europe', FI: 'Europe', FR: 'Europe', SE: 'Europe', ES: 'Europe',
+  CA: 'Amérique du Nord', BR: 'Amérique du Sud', JP: 'Asie-Pacifique', AU: 'Asie-Pacifique',
+  IN: 'Asie-Pacifique', ID: 'Asie-Pacifique', SG: 'Asie-Pacifique'
 };
 
 export function flag(country) {
@@ -93,7 +95,7 @@ function durationLabel(hours) {
   return hours >= 24 && hours % 24 === 0 ? hours / 24 + ' j' : hours + ' h';
 }
 
-export function CreatePage({account, defaultRate, platform, locations = [], locationError, reloadLocations, sessions, draft, setDraft, onCreated}) {
+export function CreatePage({account, defaultRate, platform, locations = [], locationError, reloadLocations, linodeLoading, sessions, draft, setDraft, onCreated}) {
   const create = useMutation();
   const [shared, setShared] = useState(true);
   const [rateMbps, setRateMbps] = useState(String(defaultRate));
@@ -117,14 +119,17 @@ export function CreatePage({account, defaultRate, platform, locations = [], loca
     setStep(next);
   }
   const options = locations.filter(location => location.Provider === draft.provider);
-  const selected = options.find(location => location.ID === draft.location)
+  const legacyLinodeCities = {'fr-par': 'linode-fr-paris', 'gb-lon': 'linode-gb-london', 'us-iad': 'linode-us-washington-dc'};
+  const savedLocation = draft.provider === 'linode' ? legacyLinodeCities[draft.location] || draft.location : draft.location;
+  const selected = options.find(location => location.ID === savedLocation)
     || options.find(location => location.ID === 'ams') || options[0];
   const byPrice = sort === 'price';
-  const cityPrices = useQuery(byPrice && selected
+  const isLinode = draft.provider === 'linode';
+  const cityPrices = useQuery(byPrice && !isLinode && selected
     ? '/location-prices?' + new URLSearchParams({provider: selected.Provider})
     : null);
-  const priceByID = cityPrices.data?.hourly;
-  const priceFormat = cityPrices.data && new Intl.NumberFormat('fr', {
+  const priceByID = isLinode ? Object.fromEntries(options.map(location => [location.ID, location.hourly_usd])) : cityPrices.data?.hourly;
+  const priceFormat = isLinode ? dollars : cityPrices.data && new Intl.NumberFormat('fr', {
     style: 'currency', currency: cityPrices.data.currency, maximumFractionDigits: 6
   });
   const groups = new Map();
@@ -194,7 +199,8 @@ export function CreatePage({account, defaultRate, platform, locations = [], loca
           <h2 id="destinations-title" className="step-heading" ref={stepHeading} tabIndex={-1}>Destination</h2>
           <div className="destination-controls">
             <ButtonGroup className="providers" aria-label="Fournisseur">
-              {Object.entries(providerNames).map(([provider, name]) =>
+              {Object.entries(providerNames).filter(([provider]) =>
+                provider !== 'linode' || platform?.linode).map(([provider, name]) =>
                 <Button key={provider} variant="ghost" className="provider" aria-pressed={draft.provider === provider}
                   onClick={() => {
                     if (draft.provider !== provider) update({provider, location: ''});
@@ -212,6 +218,9 @@ export function CreatePage({account, defaultRate, platform, locations = [], loca
         </div>
         <Feedback message={locationError} error/>
         {locationError && <Button className="retry-locations" onClick={reloadLocations}>Réessayer</Button>}
+        {isLinode && !selected && !locationError && <p className="muted" role="status">
+          {linodeLoading ? 'Chargement des destinations Linode…' : 'Aucune destination disponible pour ce plan Linode.'}
+        </p>}
         {byPrice && cityPrices.pending && <p className="muted destination-price-status" role="status">Chargement des tarifs…</p>}
         {byPrice && cityPrices.error && <div className="destination-price-status">
           <Feedback message={cityPrices.error} error/>
@@ -228,7 +237,7 @@ export function CreatePage({account, defaultRate, platform, locations = [], loca
                 <span><span className="city">{location.Name}</span><span className="country">
                   {location.ID === 'ewr' ? 'États-Unis · New Jersey' : countries.of(location.Country)}
                 </span>
-                  {byPrice && priceFormat && <span className="country destination-price">
+                  {(byPrice || isLinode) && priceFormat && <span className="country destination-price">
                     {priceByID?.[location.ID] === undefined
                       ? 'Tarif indisponible'
                       : `${location.Provider === 'vultr' ? 'Dès ' : ''}${priceFormat.format(priceByID[location.ID])}/h`}
@@ -305,7 +314,7 @@ export function CreatePage({account, defaultRate, platform, locations = [], loca
                 <Button aria-pressed={duration.unit === '24'} onClick={() => changeUnit('24')}>Jours</Button>
               </ButtonGroup>}
               <small id="duration-limit" className="duration-limit">
-                Maximum {maxAmount} {duration.unit === '24' ? 'j' : 'h'}
+                Maximum {maxAmount} {duration.unit === '24' ? 'j' : 'h'} · suppression prévue une minute avant l’échéance
               </small>
             </div>
             {useShared && <label className="duration-field duration-field-label">
@@ -320,6 +329,9 @@ export function CreatePage({account, defaultRate, platform, locations = [], loca
                 <option value="local">Ce PC Linux · mode automatique</option>
               </NativeSelect>
             </label>}
+            {isLinode && valid && priceByID?.[selected?.ID] > 0 && <p className="create-price-detail">
+              Estimation Linode · {priceFormat.format(priceByID[selected.ID] * hours)} pour {durationLabel(hours)}
+            </p>}
             {isVultr && valid && <section className="create-price" aria-label={`Coût estimé pour ${durationLabel(hours)}`} aria-live="polite">
               {pricing.pending && <p className="muted">Vérification du tarif Vultr…</p>}
               <Feedback message={pricing.error} error/>
@@ -412,17 +424,19 @@ export function BalancePage() {
   </section>;
 }
 
-export function VultrSettingsPage() {
-  const settings = useQuery('/admin/vultr-settings');
+export function ProviderSettingsPage() {
+  const settings = useQuery('/admin/providers');
+  const vultr = settings.data?.vultr;
   const save = useMutation();
-  return <section className="view form-view">
+  return <section className="view form-view provider-settings">
     <h1>Réglages</h1>
     <Card className="panel form-panel">
-      <h2>Budget Vultr</h2>
+      <h2>Vultr</h2>
+      {vultr && <p className="muted">{vultr.configured ? 'Configuré' : 'Configuration requise dans Coolify · VULTR_API_KEY et VULTR_OS_ID'}</p>}
       <Feedback message={settings.error} error/>
       {settings.error && <Button onClick={settings.reload}>Réessayer</Button>}
       {settings.pending && !settings.data && <p className="muted">Chargement…</p>}
-      {settings.data && <form className="fields" onSubmit={event => {
+      {vultr && <form className="fields" onSubmit={event => {
         event.preventDefault();
         const values = formValues(event.currentTarget);
         save.run(async () => {
@@ -434,15 +448,29 @@ export function VultrSettingsPage() {
         });
       }}>
         <label>Coût maximum par VPS pour la durée choisie ($ US)
-          <Input name="budget" type="number" min="0.01" max="1000" step="0.01" required defaultValue={settings.data.budget_cents / 100}/>
+          <Input name="budget" type="number" min="0.01" max="1000" step="0.01" required defaultValue={vultr.budget_cents / 100}/>
         </label>
         <label>Plan Vultr préféré
-          <Input name="plan" maxLength="80" pattern="[a-z0-9\\-]+" defaultValue={settings.data.default_plan} placeholder="vc2-1c-1gb"/>
+          <Input name="plan" maxLength="80" pattern="[a-z0-9\\-]+" defaultValue={vultr.default_plan} placeholder="vc2-1c-1gb"/>
         </label>
         <p className="muted">Le plan préféré est utilisé s’il est disponible et respecte le plafond. Sinon, CloudVPN choisit l’offre compatible la moins chère. Laisse ce champ vide pour toujours choisir la moins chère.</p>
         <Button type="submit" variant="primary" disabled={save.pending}>Enregistrer les réglages</Button>
         <Feedback {...save.notice}/>
       </form>}
     </Card>
+    {settings.data && <>
+      <Card className="panel form-panel">
+        <h2>Hetzner</h2>
+        <p className="muted">{settings.data.hetzner.configured ? 'Configuré' : 'Configuration requise dans Coolify · HCLOUD_TOKEN'}</p>
+        <p>Type de serveur · <code>{settings.data.hetzner.default_plan}</code></p>
+        <p className="muted">Modifiable via <code>HCLOUD_SERVER_TYPE</code>.</p>
+      </Card>
+      <Card className="panel form-panel">
+        <h2>Linode</h2>
+        <p className="muted">{settings.data.linode.configured ? 'Configuré' : 'Configuration requise dans Coolify · LINODE_TOKEN'}</p>
+        <p>Plan · <code>{settings.data.linode.default_plan}</code></p>
+        <p className="muted">Renseigne un jeton Linode avec accès en lecture et écriture aux instances. Le plan est modifiable via <code>LINODE_PLAN</code>.</p>
+      </Card>
+    </>}
   </section>;
 }

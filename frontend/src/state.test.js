@@ -13,13 +13,17 @@ test('la vue reste sélectionnée après lecture de l’URL et respecte le rôle
 
 test('la destination et la durée sont restaurées pour le bon compte', t => {
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-  const draft = {provider: 'hetzner', location: 'hel1', hours: '3', mode: 'mobile'};
+  const drafts = {
+    'cloudvpn:draft:member': {provider: 'hetzner', location: 'hel1', hours: '3', mode: 'mobile'},
+    'cloudvpn:draft:linode': {provider: 'linode', location: 'fr-par', hours: '1', mode: 'mobile'}
+  };
   Object.defineProperty(globalThis, 'localStorage', {
     configurable: true,
-    value: {getItem: key => key === 'cloudvpn:draft:member' ? JSON.stringify(draft) : null}
+    value: {getItem: key => drafts[key] ? JSON.stringify(drafts[key]) : null}
   });
   t.after(() => descriptor ? Object.defineProperty(globalThis, 'localStorage', descriptor) : delete globalThis.localStorage);
-  assert.deepEqual(readDraft('member'), draft);
+  assert.deepEqual(readDraft('member'), drafts['cloudvpn:draft:member']);
+  assert.deepEqual(readDraft('linode'), drafts['cloudvpn:draft:linode']);
   assert.deepEqual(readDraft('other'), {provider: 'vultr', location: '', hours: '2', mode: null});
 });
 

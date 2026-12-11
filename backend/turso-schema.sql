@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS cloudvpn_vps_sessions (
     owner_id TEXT NOT NULL REFERENCES cloudvpn_users (id),
     provider TEXT NOT NULL,
     region TEXT NOT NULL,
+    destination_name TEXT NOT NULL DEFAULT '',
     instance_id TEXT NOT NULL,
     ip_address TEXT NOT NULL,
     status TEXT NOT NULL,

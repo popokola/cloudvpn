@@ -112,7 +112,7 @@ func TestTursoMigrationAndLogin(t *testing.T) {
 	a, owner, _, admin := testDashboard(t)
 	now := time.Now().UTC()
 	a.db.Sessions["cvpn-existing"] = Session{
-		Name: "cvpn-existing", OwnerID: owner.ID, Provider: "vultr", Region: "ams",
+		Name: "cvpn-existing", OwnerID: owner.ID, Provider: "linode", Region: "us-iad-2", DestinationName: "Washington DC",
 		Created: now, Expires: now.Add(time.Hour), Status: "profile-ready", ClientPrivate: "fixture-private-key",
 	}
 	a.record(a.db.Sessions["cvpn-existing"], "created", owner.Email)
@@ -146,6 +146,9 @@ func TestTursoMigrationAndLogin(t *testing.T) {
 	}
 	if len(db.Users) != 4 || db.Sessions["cvpn-existing"].ClientPrivate != "fixture-private-key" || len(db.History) != 3 {
 		t.Fatalf("données non retrouvées : %d comptes, %d VPS, %d événements", len(db.Users), len(db.Sessions), len(db.History))
+	}
+	if destination(db.Sessions["cvpn-existing"]) != "Washington DC" || db.Sessions["cvpn-existing"].Region != "us-iad-2" {
+		t.Fatal("la ville et le site Linode doivent être restaurés séparément")
 	}
 	if !db.Users[admin.ID].matchesPassword("long-test-password") ||
 		loginSessions[loginKey(cookie)].userID != admin.ID {
@@ -199,6 +202,7 @@ func TestTursoAccountColumnsMigration(t *testing.T) {
 	legacy := strings.Replace(tursoSchema,
 		"    disabled INTEGER NOT NULL DEFAULT 0 CHECK (disabled IN (0, 1)),\n", "", 1)
 	legacy = strings.Replace(legacy, "CHECK (version >= 0),\n    preferences TEXT NOT NULL DEFAULT '{}'", "CHECK (version >= 0)", 1)
+	legacy = strings.Replace(legacy, "    destination_name TEXT NOT NULL DEFAULT '',\n", "", 1)
 	legacy = strings.Replace(legacy, "    shared_config TEXT NOT NULL DEFAULT '{}',\n", "", 1)
 	for _, query := range strings.Split(legacy, ";") {
 		if query = strings.TrimSpace(query); query != "" {
