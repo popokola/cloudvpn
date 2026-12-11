@@ -22,23 +22,24 @@ import (
 var client = &http.Client{Timeout: 25 * time.Second}
 
 var locations = []Location{
-	{"atl", "Atlanta", "vultr", "atl", "US", 0},
-	{"ord", "Chicago", "vultr", "ord", "US", 0},
-	{"ewr", "New York", "vultr", "ewr", "US", 0},
-	{"sea", "Seattle", "vultr", "sea", "US", 0},
-	{"ams", "Amsterdam", "vultr", "ams", "NL", 0},
-	{"lhr", "Londres", "vultr", "lhr", "GB", 0},
-	{"mxp", "Milan", "vultr", "mxp", "IT", 0},
-	{"nrt", "Tokyo", "vultr", "nrt", "JP", 0},
-	{"syd", "Sydney", "vultr", "syd", "AU", 0},
-	{"fsn1", "Falkenstein", "hetzner", "fsn1", "DE", 0},
-	{"hel1", "Helsinki", "hetzner", "hel1", "FI", 0},
-	{"ash", "Ashburn", "hetzner", "ash", "US", 0},
+	{"atl", "Atlanta", "vultr", "atl", "US", 0, 0},
+	{"ord", "Chicago", "vultr", "ord", "US", 0, 0},
+	{"ewr", "New York", "vultr", "ewr", "US", 0, 0},
+	{"sea", "Seattle", "vultr", "sea", "US", 0, 0},
+	{"ams", "Amsterdam", "vultr", "ams", "NL", 0, 0},
+	{"lhr", "Londres", "vultr", "lhr", "GB", 0, 0},
+	{"mxp", "Milan", "vultr", "mxp", "IT", 0, 0},
+	{"nrt", "Tokyo", "vultr", "nrt", "JP", 0, 0},
+	{"syd", "Sydney", "vultr", "syd", "AU", 0, 0},
+	{"fsn1", "Falkenstein", "hetzner", "fsn1", "DE", 0, 0},
+	{"hel1", "Helsinki", "hetzner", "hel1", "FI", 0, 0},
+	{"ash", "Ashburn", "hetzner", "ash", "US", 0, 0},
 }
 
 type Location struct {
 	ID, Name, Provider, Region, Country string
 	HourlyUSD                           float64 `json:"hourly_usd,omitempty"`
+	MonthlyUSD                          float64 `json:"-"`
 }
 type Session struct {
 	Name, Provider, Region, ID, IP, Status, Error, ServerPublic, ClientPrivate, ClientPublic string

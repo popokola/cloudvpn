@@ -343,6 +343,10 @@ func (a *dashboard) startSession(w http.ResponseWriter, r *http.Request, u accou
 	}
 	a.db.Sessions[s.Name] = s
 	a.record(s, "create-requested", u.Email)
+	if s.Provider == "linode" {
+		event := &a.db.History[len(a.db.History)-1]
+		event.HourlyUSD, event.MonthlyUSD = location.HourlyUSD, location.MonthlyUSD
+	}
 	if err := a.save(); err != nil {
 		delete(a.db.Sessions, s.Name)
 		a.undoEvent()

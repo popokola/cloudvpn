@@ -24,6 +24,8 @@ import (
 var wireGuardImportScript string
 
 type auditEvent struct {
+	HourlyUSD   float64   `json:"hourly_usd,omitempty"`
+	MonthlyUSD  float64   `json:"monthly_usd,omitempty"`
 	At          time.Time `json:"at"`
 	Action      string    `json:"action"`
 	Name        string    `json:"name"`
@@ -246,6 +248,7 @@ func (a *dashboard) handler() http.Handler {
 	mux.HandleFunc("DELETE /api/admin/users/{id}", a.authenticated(true, a.deleteAccount))
 	mux.HandleFunc("GET /api/admin/history", a.authenticated(true, a.history))
 	mux.HandleFunc("GET /api/admin/balance", a.authenticated(true, a.balance))
+	mux.HandleFunc("GET /api/admin/linode-cost", a.authenticated(true, a.linodeCost))
 	mux.HandleFunc("GET /api/admin/vultr-settings", a.authenticated(true, func(w http.ResponseWriter, r *http.Request, user account) {
 		policy := user.Preferences.vultrPolicy()
 		reply(w, map[string]any{"budget_cents": policy.BudgetCents, "default_plan": policy.PreferredPlan})

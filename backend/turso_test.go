@@ -116,6 +116,8 @@ func TestTursoMigrationAndLogin(t *testing.T) {
 		Created: now, Expires: now.Add(time.Hour), Status: "profile-ready", ClientPrivate: "fixture-private-key",
 	}
 	a.record(a.db.Sessions["cvpn-existing"], "created", owner.Email)
+	a.db.History[len(a.db.History)-1].HourlyUSD = 0.0075
+	a.db.History[len(a.db.History)-1].MonthlyUSD = 5
 	if err := a.save(); err != nil {
 		t.Fatal(err)
 	}
@@ -149,6 +151,9 @@ func TestTursoMigrationAndLogin(t *testing.T) {
 	}
 	if destination(db.Sessions["cvpn-existing"]) != "Washington DC" || db.Sessions["cvpn-existing"].Region != "us-iad-2" {
 		t.Fatal("la ville et le site Linode doivent être restaurés séparément")
+	}
+	if db.History[0].HourlyUSD != 0.0075 || db.History[0].MonthlyUSD != 5 {
+		t.Fatal("les tarifs Linode doivent être restaurés")
 	}
 	if !db.Users[admin.ID].matchesPassword("long-test-password") ||
 		loginSessions[loginKey(cookie)].userID != admin.ID {

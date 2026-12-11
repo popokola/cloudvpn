@@ -180,6 +180,8 @@ Pour chaque nouveau VPS, CloudVPN enregistre une suppression prévue une minute 
 
 La file Linode donne la priorité aux suppressions en attente, espace les créations d’au moins 1,5 seconde et respecte `Retry-After` sur les `429`. Les suppressions à retenter restent enregistrées avec la session. Garde une seule réplique de l’API CloudVPN pour la même base. [Documentation sur les limites Linode](https://techdocs.akamai.com/linode-api/reference/rate-limits)
 
+Dans **Administration → Solde**, CloudVPN estime le coût d’instance des VPS Linode qu’il a créés pendant le mois civil UTC. L’estimation utilise les tarifs enregistrés à la commande, la durée de présence et le plafond mensuel du plan le cas échéant. Les autres instances du compte sont exclues. Les VPS antérieurs dont le tarif n’a pas été enregistré sont signalés. Les taxes, crédits et éventuels frais réseau figurent dans la facturation officielle du compte.
+
 ## VPN partagés
 
 Depuis le tableau de bord web, un administrateur peut créer un VPN **Partagé · 5 places**. Dans **VPN actifs**, il voit le nombre de places occupées et peut en attribuer une à un compte actif par son e-mail ou révoquer son profil. Un client peut aussi choisir un serveur libre, puis télécharger son propre profil WireGuard une fois synchronisé. Une place correspond à un profil individuel à importer sur un seul appareil.
