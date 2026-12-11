@@ -7,6 +7,7 @@ export const providerNames = {vultr: 'Vultr', hetzner: 'Hetzner'};
 export const date = new Intl.DateTimeFormat('fr', {dateStyle: 'medium', timeStyle: 'short'});
 
 const countries = new Intl.DisplayNames(['fr'], {type: 'region'});
+const compareCities = new Intl.Collator('fr').compare;
 const dollars = new Intl.NumberFormat('fr', {style: 'currency', currency: 'USD', maximumFractionDigits: 6});
 const estimatedCost = (offer, hours) => Math.round(offer.hourly_usd * hours * 1e6) / 1e6;
 
@@ -100,6 +101,7 @@ export function CreatePage({account, defaultRate, platform, locations = [], loca
   const rate = Number(rateMbps);
   const validRate = !useShared || (Number.isInteger(rate) && rate >= 1 && rate <= 100);
   const [step, setStep] = useState(1);
+  const [sort, setSort] = useState('region');
   const stepHeading = useRef(null);
   const moveFocus = useRef(false);
 
@@ -117,9 +119,24 @@ export function CreatePage({account, defaultRate, platform, locations = [], loca
   const options = locations.filter(location => location.Provider === draft.provider);
   const selected = options.find(location => location.ID === draft.location)
     || options.find(location => location.ID === 'ams') || options[0];
+  const byPrice = sort === 'price';
+  const cityPrices = useQuery(byPrice && selected
+    ? '/location-prices?' + new URLSearchParams({provider: selected.Provider})
+    : null);
+  const priceByID = cityPrices.data?.hourly;
+  const priceFormat = cityPrices.data && new Intl.NumberFormat('fr', {
+    style: 'currency', currency: cityPrices.data.currency, maximumFractionDigits: 6
+  });
+  if (sort !== 'region') {
+    options.sort((a, b) => {
+      const byCity = compareCities(a.Name, b.Name);
+      if (!byPrice) return byCity;
+      return (priceByID?.[a.ID] ?? Infinity) - (priceByID?.[b.ID] ?? Infinity) || byCity;
+    });
+  }
   const groups = new Map();
   for (const location of options) {
-    const continent = continents[location.Country] || 'Autres destinations';
+    const continent = sort === 'region' ? continents[location.Country] || 'Autres destinations' : '';
     if (!groups.has(continent)) groups.set(continent, []);
     groups.get(continent).push(location);
   }
@@ -177,20 +194,35 @@ export function CreatePage({account, defaultRate, platform, locations = [], loca
       {step === 1 ? <Card className="panel create-step" aria-labelledby="destinations-title">
         <div className="section-head">
           <h2 id="destinations-title" className="step-heading" ref={stepHeading} tabIndex={-1}>Destination</h2>
-          <ButtonGroup className="providers" aria-label="Fournisseur">
-            {Object.entries(providerNames).map(([provider, name]) =>
-              <Button key={provider} variant="ghost" className="provider" aria-pressed={draft.provider === provider}
-                onClick={() => {
-                  if (draft.provider !== provider) update({provider, location: ''});
-                }}>{name}</Button>
-            )}
-          </ButtonGroup>
+          <div className="destination-controls">
+            <ButtonGroup className="providers" aria-label="Fournisseur">
+              {Object.entries(providerNames).map(([provider, name]) =>
+                <Button key={provider} variant="ghost" className="provider" aria-pressed={draft.provider === provider}
+                  onClick={() => {
+                    if (draft.provider !== provider) update({provider, location: ''});
+                  }}>{name}</Button>
+              )}
+            </ButtonGroup>
+            <label className="destination-sort">
+              <span>Trier par</span>
+              <NativeSelect value={sort} onChange={event => setSort(event.target.value)}>
+                <option value="region">Région</option>
+                <option value="alphabetical">Ville A–Z</option>
+                <option value="price">Prix croissant</option>
+              </NativeSelect>
+            </label>
+          </div>
         </div>
         <Feedback message={locationError} error/>
         {locationError && <Button className="retry-locations" onClick={reloadLocations}>Réessayer</Button>}
+        {byPrice && cityPrices.pending && <p className="muted destination-price-status" role="status">Chargement des tarifs…</p>}
+        {byPrice && cityPrices.error && <div className="destination-price-status">
+          <Feedback message={cityPrices.error} error/>
+          <Button onClick={cityPrices.reload}>Réessayer les tarifs</Button>
+        </div>}
         {selected && <div className="destination-list" role="region" aria-label="Destinations disponibles" tabIndex={0}>
-          {[...groups].map(([continent, group]) => <fieldset className="region" key={continent}>
-            <legend>{continent}</legend>
+          {[...groups].map(([continent, group]) => <fieldset className="region" key={continent} aria-label={continent ? undefined : 'Villes'}>
+            {continent && <legend>{continent}</legend>}
             <div className="cards">
               {group.map(location => <label className="card" key={location.ID}>
                 <input type="radio" name="location" value={location.ID} checked={selected?.ID === location.ID}
@@ -198,7 +230,13 @@ export function CreatePage({account, defaultRate, platform, locations = [], loca
                 <span className="flag" aria-hidden="true">{flag(location.Country)}</span>
                 <span><span className="city">{location.Name}</span><span className="country">
                   {location.ID === 'ewr' ? 'États-Unis · New Jersey' : countries.of(location.Country)}
-                </span></span>
+                </span>
+                  {byPrice && priceFormat && <span className="country destination-price">
+                    {priceByID?.[location.ID] === undefined
+                      ? 'Tarif indisponible'
+                      : `${location.Provider === 'vultr' ? 'Dès ' : ''}${priceFormat.format(priceByID[location.ID])}/h`}
+                  </span>}
+                </span>
                 <svg className="location-indicator" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
                   <path d="m3 8 3 3 7-6" fill="none" stroke="currentColor" strokeWidth="1.75"
                     strokeLinecap="round" strokeLinejoin="round"/>
