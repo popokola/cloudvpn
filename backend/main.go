@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -192,15 +193,31 @@ type H struct {
 	} `json:"public_net"`
 }
 
-func create(s *Session, ud string) (string, error) {
+func availableVultrPlan(region, configuredPlans string) (string, error) {
+	var availability struct {
+		Plans []string `json:"available_plans"`
+	}
+	path := "/regions/" + url.PathEscape(region) + "/availability"
+	if err := api("vultr", http.MethodGet, path, nil, &availability); err != nil {
+		return "", err
+	}
+	if availability.Plans == nil {
+		return "", fmt.Errorf("Vultr : réponse de disponibilité sans liste de plans")
+	}
+	for plan := range strings.SplitSeq(configuredPlans, ",") {
+		plan = strings.TrimSpace(plan)
+		if plan != "" && slices.Contains(availability.Plans, plan) {
+			return plan, nil
+		}
+	}
+	return "", nil
+}
+
+func create(s *Session, ud, plan string) (string, error) {
 	if s.Provider == "vultr" {
 		id, e := strconv.Atoi(os.Getenv("VULTR_OS_ID"))
 		if e != nil {
 			return "", fmt.Errorf("VULTR_OS_ID requis (Ubuntu 24.04)")
-		}
-		plan := os.Getenv("VULTR_PLAN")
-		if plan == "" {
-			return "", fmt.Errorf("VULTR_PLAN requis")
 		}
 		var v struct{ Instance V }
 		e = api(s.Provider, "POST", "/instances", map[string]any{"region": s.Region, "plan": plan, "os_id": id, "label": s.Name, "hostname": s.Name, "user_data": base64.StdEncoding.EncodeToString([]byte(ud)), "enable_ipv6": false}, &v)

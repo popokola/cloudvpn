@@ -19,8 +19,10 @@ Il faut Go 1.25 ou plus récent et Node.js 22 ou plus récent. Copie `.env.examp
 | Variables | Usage |
 | --- | --- |
 | `CLOUDVPN_ADMIN_EMAIL`, `CLOUDVPN_ADMIN_PASSWORD` | Premier compte administrateur. Choisis un mot de passe d’au moins 12 caractères. Après le premier démarrage, les changements se font dans **Mon profil**. |
-| `VULTR_API_KEY`, `VULTR_PLAN`, `VULTR_OS_ID` | Clé API Vultr, plan compatible avec les régions choisies et ID de l’image Ubuntu 24.04. |
+| `VULTR_API_KEY`, `VULTR_PLAN`, `VULTR_OS_ID` | Clé API Vultr, plan ou liste de plans autorisés séparés par des virgules et ID de l’image Ubuntu 24.04. |
 | `HCLOUD_TOKEN`, `HCLOUD_SERVER_TYPE` | Jeton de projet Hetzner en lecture et écriture. Le type par défaut est `cx23`. |
+
+Pour Vultr, CloudVPN vérifie les offres disponibles dans la ville choisie avant de créer le VPS. Avec plusieurs plans dans `VULTR_PLAN`, il prend le premier disponible dans l’ordre configuré. Ajoute uniquement des plans dont le prix et la compatibilité avec l’image Ubuntu configurée te conviennent.
 
 ```sh
 chmod 600 .env

@@ -219,6 +219,20 @@ func (a *dashboard) startSession(w http.ResponseWriter, r *http.Request, u accou
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		return
 	}
+	var plan string
+	if location.Provider == "vultr" {
+		var err error
+		plan, err = availableVultrPlan(location.Region, os.Getenv("VULTR_PLAN"))
+		if err != nil {
+			log.Print(err)
+			http.Error(w, "Impossible de vérifier la disponibilité des plans Vultr. Réessaie dans un instant.", http.StatusServiceUnavailable)
+			return
+		}
+		if plan == "" {
+			http.Error(w, fmt.Sprintf("Aucun plan Vultr configuré n’est disponible à %s. Choisis une autre destination ou Hetzner.", location.Name), http.StatusConflict)
+			return
+		}
+	}
 	clientPrivate, clientPublic, err := keys()
 	if err != nil {
 		a.serverError(w, err)
@@ -278,7 +292,7 @@ func (a *dashboard) startSession(w http.ResponseWriter, r *http.Request, u accou
 		return
 	}
 	a.jobs[s.Name] = "create"
-	go a.provision(s, userData)
+	go a.provision(s, userData, plan)
 	w.WriteHeader(http.StatusAccepted)
 }
 
@@ -319,9 +333,9 @@ func (a *dashboard) setSession(s Session, status string, err error) {
 	}
 }
 
-func (a *dashboard) provision(s Session, userData string) {
+func (a *dashboard) provision(s Session, userData, plan string) {
 	defer a.finishJob(s.Name)
-	id, err := create(&s, userData)
+	id, err := create(&s, userData, plan)
 	if id != "" && id != "0" {
 		s.ID = id
 		a.mu.Lock()
