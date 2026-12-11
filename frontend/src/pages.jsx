@@ -273,19 +273,21 @@ export function CreatePage({account, defaultRate, platform, locations = [], loca
                 <option value="local">Ce PC Linux · mode automatique</option>
               </NativeSelect>
             </label>}
+            {isVultr && valid && <section className="create-price" aria-labelledby="create-price-label" aria-live="polite">
+              <h3 id="create-price-label">Coût estimé pour {durationLabel(hours)}</h3>
+              {pricing.pending && <p className="muted">Vérification du tarif Vultr…</p>}
+              <Feedback message={pricing.error} error/>
+              {pricing.error && <Button onClick={pricing.reload}>Réessayer l’estimation</Button>}
+              {quote?.plan && <>
+                <p className="create-price-total">{dollars.format(quote.estimate_usd)}</p>
+                <p className="create-price-detail">{quote.plan} · {dollars.format(quote.hourly_usd)}/h</p>
+                <p className="create-price-detail">Simulation sur un mois · {dollars.format(quote.monthly_usd)}</p>
+                {quote.monthly_usd > 5 && <p className="create-price-warning">Attention, ce plan dépasse 5 $ US par mois.</p>}
+                {!quote.allowed && <Feedback error message={`Toutes les offres Vultr compatibles à ${selected.Name} dépassent ${dollars.format(quote.budget_cents / 100)} pour cette durée.`}/>}
+              </>}
+              {quote && !quote.plan && <Feedback error message="Aucun plan Vultr compatible et tarifé dans cette ville."/>}
+            </section>}
           </div>
-          {isVultr && valid && <div className="create-price" aria-live="polite">
-            {pricing.pending && <p className="muted">Vérification du tarif Vultr…</p>}
-            <Feedback message={pricing.error} error/>
-            {pricing.error && <Button onClick={pricing.reload}>Réessayer l’estimation</Button>}
-            {quote?.plan && <>
-              <p><strong>Coût estimé pour {durationLabel(hours)} · {dollars.format(quote.estimate_usd)}</strong></p>
-              <p className="muted">{quote.plan} · {dollars.format(quote.hourly_usd)}/h · {dollars.format(quote.monthly_usd)}/mois</p>
-              {quote.monthly_usd > 5 && <p>Attention, ce plan dépasse 5 $ US par mois.</p>}
-              {!quote.allowed && <Feedback error message={`Toutes les offres Vultr compatibles à ${selected.Name} dépassent ${dollars.format(quote.budget_cents / 100)} pour cette durée.`}/>}
-            </>}
-            {quote && !quote.plan && <Feedback error message="Aucun plan Vultr compatible et tarifé dans cette ville."/>}
-          </div>}
           <div className="create-confirm">
             <div className="create-confirm-info">
               <p className="muted">{useShared
