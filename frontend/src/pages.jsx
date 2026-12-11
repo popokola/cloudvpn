@@ -401,11 +401,16 @@ export function ProfilePage({account, onAccount}) {
   </section>;
 }
 
-export function BalancePage() {
+export function BalancePage({linodeConfigured}) {
   const balance = useQuery('/admin/balance');
+  const linode = useQuery('/admin/linode-cost');
+  const cost = linode.data;
+  const showLinode = linodeConfigured || cost?.tracked > 0 || cost?.missing_rate > 0;
+  const month = cost && new Intl.DateTimeFormat('fr', {month: 'long', year: 'numeric', timeZone: 'UTC'})
+    .format(new Date(cost.from));
   const info = balance.data;
   const money = info && new Intl.NumberFormat('fr', {style: 'currency', currency: info.currency});
-  return <section className="view form-view">
+  return <section className="view form-view billing-view">
     <h1>Solde</h1>
     <p className="intro">Facturation du compte fournisseur.</p>
     <Card className="panel form-panel">
@@ -420,7 +425,27 @@ export function BalancePage() {
         <div><dt>Frais en attente</dt><dd>{money.format(info.pending_charges)}</dd></div>
       </dl>}
     </Card>
-    <a className="provider-billing" href="https://console.hetzner.com/" target="_blank" rel="noopener noreferrer">Facturation dans la console Hetzner</a>
+    {showLinode && <Card className="panel form-panel">
+      <div className="section-head">
+        <h2>Linode · VPS CloudVPN</h2>
+        <Button disabled={linode.pending} onClick={linode.reload}>Actualiser</Button>
+      </div>
+      <Feedback message={linode.error} error/>
+      {linode.pending && !cost && <p className="muted">Chargement…</p>}
+      {cost && <>
+        <dl className="balance-numbers">
+          <div><dt>Coût estimé · {month}</dt><dd>{cost.tracked > 0 || cost.missing_rate === 0 ? dollars.format(cost.amount_usd) : 'Indisponible'}</dd></div>
+          <div><dt>VPS comptabilisés</dt><dd>{cost.tracked}</dd></div>
+        </dl>
+        {cost.missing_rate > 0 && <p className="hint">Tarif d’origine indisponible pour {cost.missing_rate} VPS. Le total est incomplet.</p>}
+        <p className="muted">VPS CloudVPN actifs ou supprimés ce mois-ci. Estimation hors taxes, crédits et éventuels frais de transfert.</p>
+      </>}
+    </Card>}
+    <div className="provider-billing-links">
+      <a className="provider-billing" href="https://console.hetzner.com/" target="_blank" rel="noopener noreferrer">Facturation dans la console Hetzner</a>
+      {showLinode && <a className="provider-billing" href="https://cloud.linode.com/account/billing"
+        target="_blank" rel="noopener noreferrer">Facturation dans la console Linode</a>}
+    </div>
   </section>;
 }
 

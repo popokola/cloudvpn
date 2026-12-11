@@ -62,5 +62,7 @@ CREATE TABLE IF NOT EXISTS cloudvpn_audit_log (
     destination TEXT NOT NULL,
     provider TEXT NOT NULL,
     subject_email TEXT NOT NULL,
-    actor_email TEXT NOT NULL
+    actor_email TEXT NOT NULL,
+    hourly_usd REAL NOT NULL DEFAULT 0,
+    monthly_usd REAL NOT NULL DEFAULT 0
 );

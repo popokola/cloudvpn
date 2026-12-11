@@ -27,6 +27,32 @@ type tursoStore struct {
 
 const storeStateSQL = "SELECT CAST(revision AS TEXT), commit_id FROM cloudvpn_store_state WHERE singleton = 1"
 
+type tursoColumn struct{ name, definition string }
+
+func (t *tursoStore) ensureColumns(ctx context.Context, table string, columns []tursoColumn) error {
+	result, err := t.client.execute(ctx, statement("PRAGMA table_info("+table+")"))
+	if err != nil {
+		return err
+	}
+	existing := make(map[string]bool)
+	for _, row := range result[0].Rows {
+		if len(row) > 1 {
+			if name, ok := row[1].Value.(string); ok {
+				existing[name] = true
+			}
+		}
+	}
+	for _, column := range columns {
+		if !existing[column.name] {
+			query := "ALTER TABLE " + table + " ADD COLUMN " + column.name + " " + column.definition
+			if _, err := t.client.execute(ctx, statement(query)); err != nil {
+				return fmt.Errorf("migration de %s : %w", table, err)
+			}
+		}
+	}
+	return nil
+}
+
 func (t *tursoStore) load() (store, map[string]loginSession, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
@@ -43,27 +69,21 @@ func (t *tursoStore) load() (store, map[string]loginSession, error) {
 		return store{}, nil, fmt.Errorf("migration des comptes Turso : %w", err)
 	}
 
-	columns, err := t.client.execute(ctx, statement("PRAGMA table_info(cloudvpn_vps_sessions)"))
-	if err != nil {
-		return store{}, nil, err
-	}
-	sessionColumns := make(map[string]bool)
-	for _, row := range columns[0].Rows {
-		if len(row) > 1 {
-			if name, ok := row[1].Value.(string); ok {
-				sessionColumns[name] = true
-			}
-		}
-	}
-	for _, column := range []struct{ name, definition string }{
-		{"shared_config", "TEXT NOT NULL DEFAULT '{}'"},
-		{"destination_name", "TEXT NOT NULL DEFAULT ''"},
+	for _, migration := range []struct {
+		table   string
+		columns []tursoColumn
+	}{
+		{"cloudvpn_vps_sessions", []tursoColumn{
+			{"shared_config", "TEXT NOT NULL DEFAULT '{}'"},
+			{"destination_name", "TEXT NOT NULL DEFAULT ''"},
+		}},
+		{"cloudvpn_audit_log", []tursoColumn{
+			{"hourly_usd", "REAL NOT NULL DEFAULT 0"},
+			{"monthly_usd", "REAL NOT NULL DEFAULT 0"},
+		}},
 	} {
-		if !sessionColumns[column.name] {
-			query := "ALTER TABLE cloudvpn_vps_sessions ADD COLUMN " + column.name + " " + column.definition
-			if _, err := t.client.execute(ctx, statement(query)); err != nil {
-				return store{}, nil, fmt.Errorf("migration des VPS Turso : %w", err)
-			}
+		if err := t.ensureColumns(ctx, migration.table, migration.columns); err != nil {
+			return store{}, nil, err
 		}
 	}
 
@@ -84,7 +104,7 @@ func (t *tursoStore) load() (store, map[string]loginSession, error) {
 		) FROM cloudvpn_vps_sessions`),
 		statement(`SELECT json_object(
 			'at',occurred_at,'action',action,'name',vps_name,'destination',destination,
-			'provider',provider,'owner',subject_email,'actor',actor_email
+			'provider',provider,'owner',subject_email,'actor',actor_email,'hourly_usd',hourly_usd,'monthly_usd',monthly_usd
 		) FROM cloudvpn_audit_log ORDER BY id`),
 		statement(`SELECT json_object('Hash',token_hash,'UserID',user_id,'Expires',expires_at)
 			FROM cloudvpn_login_sessions`),
@@ -258,8 +278,8 @@ func (t *tursoStore) changes(db store, login map[string]loginSession) []tursoReq
 	}
 	for _, event := range db.History[t.historyCount:] {
 		ops = append(ops, statement(`INSERT INTO cloudvpn_audit_log
-			(occurred_at,action,vps_name,destination,provider,subject_email,actor_email) VALUES (?,?,?,?,?,?,?)`,
-			dateValue(event.At), event.Action, event.Name, event.Destination, event.Provider, event.Owner, event.Actor))
+			(occurred_at,action,vps_name,destination,provider,subject_email,actor_email,hourly_usd,monthly_usd) VALUES (?,?,?,?,?,?,?,?,?)`,
+			dateValue(event.At), event.Action, event.Name, event.Destination, event.Provider, event.Owner, event.Actor, event.HourlyUSD, event.MonthlyUSD))
 	}
 	return ops
 }

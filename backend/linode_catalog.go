@@ -89,11 +89,15 @@ type linodeAvailability struct {
 	Available    bool
 }
 
+type linodeRate struct {
+	Hourly, Monthly float64
+}
+
 type linodeTypePrice struct {
-	Price        struct{ Hourly float64 }
+	Price        linodeRate
 	RegionPrices []struct {
-		ID     string
-		Hourly float64
+		ID string
+		linodeRate
 	} `json:"region_prices"`
 }
 
@@ -162,9 +166,9 @@ func buildLinodeCatalog(regions []linodeCatalogRegion, availability []linodeAvai
 			available[entry.Region] = true
 		}
 	}
-	rates := make(map[string]float64)
+	rates := make(map[string]linodeRate)
 	for _, rate := range price.RegionPrices {
-		rates[rate.ID] = rate.Hourly
+		rates[rate.ID] = rate.linodeRate
 	}
 	prices := locationPrices{Currency: "USD", Hourly: make(map[string]float64)}
 	cities := make(map[string]Location)
@@ -174,18 +178,18 @@ func buildLinodeCatalog(regions []linodeCatalogRegion, availability []linodeAvai
 			region.Label == "" || len(region.Country) != 2 {
 			continue
 		}
-		hourly, regional := rates[region.ID]
+		rate, regional := rates[region.ID]
 		if !regional {
-			hourly = price.Price.Hourly
+			rate = price.Price
 		}
-		if hourly <= 0 {
+		if rate.Hourly <= 0 {
 			continue
 		}
 		city := linodeCity(region)
-		city.HourlyUSD = hourly
+		city.HourlyUSD, city.MonthlyUSD = rate.Hourly, rate.Monthly
 		previous, found := cities[city.ID]
-		if !found || hourly < prices.Hourly[city.ID] || (hourly == prices.Hourly[city.ID] && city.Region < previous.Region) {
-			cities[city.ID], prices.Hourly[city.ID] = city, hourly
+		if !found || rate.Hourly < prices.Hourly[city.ID] || (rate.Hourly == prices.Hourly[city.ID] && city.Region < previous.Region) {
+			cities[city.ID], prices.Hourly[city.ID] = city, rate.Hourly
 		}
 	}
 	locations := make([]Location, 0, len(cities))

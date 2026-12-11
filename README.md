@@ -49,11 +49,11 @@ Pour utiliser CloudVPN, connecte-toi avec le compte initial, puis utilise **Util
 
 ## Base Turso
 
-Configure les variables suivantes dans le fichier `.env` local, ou dans l’environnement de la Machine Fly.io. L’URL est déjà renseignée dans `fly.toml`. Garde le jeton dans un secret Fly ou un fichier `.env` privé.
+Configure les variables suivantes dans le fichier `.env` local, ou dans l’environnement de la Machine Fly.io. Utilise l’URL de ta base Turso pour `TURSO_DATABASE_URL`. Garde le jeton dans un secret Fly ou un fichier `.env` privé.
 
 | Variable | Valeur |
 | --- | --- |
-| `TURSO_DATABASE_URL` | `libsql://cloudvpn-popokola.aws-eu-west-1.turso.io` |
+| `TURSO_DATABASE_URL` | `libsql://ma-base-mon-organisation.turso.io` |
 | `TURSO_AUTH_TOKEN` | Jeton de la base CloudVPN avec accès en lecture et écriture. Crée-le depuis le tableau de bord Turso ou avec `turso db tokens create cloudvpn`. |
 
 CloudVPN applique le [schéma SQL](backend/turso-schema.sql) au démarrage. Tu peux aussi exécuter ce fichier dans la console SQL de Turso. Le démarrage ajoute également la colonne `preferences` aux bases existantes. Turso conserve le thème et le dernier choix de fournisseur, de destination, de durée et de mode de connexion par compte. Le schéma crée les tables `cloudvpn_users`, `cloudvpn_login_sessions`, `cloudvpn_vps_sessions`, `cloudvpn_audit_log` et `cloudvpn_store_state`. Le journal enregistre les connexions réussies, les déconnexions, les créations et modifications de comptes et les opérations sur les VPS. Seules les empreintes des mots de passe et des jetons de connexion sont stockées. Les profils WireGuard contiennent des clés privées, donc limite l’accès à cette base.
@@ -179,6 +179,8 @@ CloudVPN crée à la demande une instance Ubuntu 24.04 et l’initialise avec Wi
 Pour chaque nouveau VPS, CloudVPN enregistre une suppression prévue une minute avant la durée demandée. Pour une heure, le compte à rebours part du moment de la demande et vise 59 minutes, provisionnement inclus. Linode continue de facturer une instance éteinte. La suppression met fin à la facturation. Une indisponibilité de l’API ou un `429` qui dépasse la marge peut entraîner une heure supplémentaire.
 
 La file Linode donne la priorité aux suppressions en attente, espace les créations d’au moins 1,5 seconde et respecte `Retry-After` sur les `429`. Les suppressions à retenter restent enregistrées avec la session. Garde une seule réplique de l’API CloudVPN pour la même base. [Documentation sur les limites Linode](https://techdocs.akamai.com/linode-api/reference/rate-limits)
+
+Dans **Administration → Solde**, CloudVPN estime le coût d’instance des VPS Linode qu’il a créés pendant le mois civil UTC. L’estimation utilise les tarifs enregistrés à la commande, la durée de présence et le plafond mensuel du plan le cas échéant. Les autres instances du compte sont exclues. Les VPS antérieurs dont le tarif n’a pas été enregistré sont signalés. Les taxes, crédits et éventuels frais réseau figurent dans la facturation officielle du compte.
 
 ## VPN partagés
 

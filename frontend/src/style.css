@@ -238,7 +238,7 @@ fieldset { min-width: 0 }
 .create-submit { min-height: 44px; font-weight: 650 }
 .form-view { width: min(100%, 590px); margin-inline: auto }
 .form-panel .fields { margin: 0 }
-.provider-settings > .panel + .panel { margin-top: 16px }
+.provider-settings > .panel + .panel, .billing-view > .panel + .panel { margin-top: 16px }
 .session-card time[role="timer"] { font-variant-numeric: tabular-nums }
 .form-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px }
 .login-screen { display: grid; align-items: center; justify-items: center; min-height: 100dvh; padding: 16px }
@@ -381,7 +381,7 @@ fieldset { min-width: 0 }
 .balance-numbers { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0 }
 .balance-numbers dt { color: var(--muted-foreground) }
 .balance-numbers dd { margin: 2px 0 0; font-size: 20px; font-weight: 650 }
-.provider-billing { display: inline-block; margin-top: 16px }
+.provider-billing-links { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 16px }
 
 .brand { font-size: 1rem }
 .nav-button, .profile-button, .menu-account .profile-label strong, .record strong { font-size: .875rem }
