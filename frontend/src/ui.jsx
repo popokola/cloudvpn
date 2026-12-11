@@ -10,6 +10,23 @@ function cn(...classes) {
   return twMerge(clsx(classes));
 }
 
+const flags = import.meta.glob('./flags/*.svg', {eager: true, query: '?url&no-inline', import: 'default'});
+
+export function CountryFlag({country}) {
+  const code = country?.toUpperCase();
+  if (!/^[A-Z]{2}$/.test(code ?? '')) return null;
+  return <FlagImage key={code} code={code}/>;
+}
+
+function FlagImage({code}) {
+  const [failed, setFailed] = useState(false);
+  const src = flags[`./flags/${code.toLowerCase()}.svg`];
+  const emoji = String.fromCodePoint(...Array.from(code, letter => letter.charCodeAt(0) + 127397));
+  return <span className="flag" aria-hidden="true">
+    {src && !failed ? <img src={src} alt="" width="24" height="18" onError={() => setFailed(true)}/> : emoji}
+  </span>;
+}
+
 // shadcn/ui New York components adapted to the CloudVPN theme and touch targets.
 const buttonVariants = cva(
   'inline-flex min-h-9 items-center justify-center gap-2 rounded-md px-3 py-2 text-center text-sm font-medium no-underline transition-[background-color,color,box-shadow] focus-visible:ring-[3px] focus-visible:ring-ring/40 disabled:pointer-events-none disabled:opacity-50 max-sm:min-h-11',

@@ -164,6 +164,8 @@ fieldset { min-width: 0 }
 .section-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 22px }
 .destination-controls, .destination-sort { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px }
 .destination-controls { --destination-button-height: 29px; --destination-control-padding: 4px }
+.destination-content { display: flow-root }
+.destination-enter { animation: cloudvpn-enter 200ms ease-out }
 .destination-sort { color: var(--muted-foreground); font-size: .8125rem }
 .destination-sort select { height: calc(var(--destination-button-height) + 2 * var(--destination-control-padding)); min-height: 0; margin: 0; padding-block: 0; font-size: .875rem }
 .destination-price-status { margin-bottom: 12px }
@@ -203,7 +205,8 @@ fieldset { min-width: 0 }
 .city { display: block; font-size: .8125rem; font-weight: 650; overflow-wrap: anywhere }
 .country { display: block; color: var(--muted-foreground); font-size: .6875rem; line-height: 1.35; overflow-wrap: anywhere }
 .mobile-admin { display: none }
-.flag { font-size: 21px; line-height: 1; flex: none }
+.flag { display: inline-grid; place-items: center; width: 24px; flex: none; font-size: 18px; line-height: 1 }
+.flag img { display: block; border-radius: 2px }
 .fields { display: grid; gap: 14px; margin: 16px 0 0 }
 .fields label { display: block; font-weight: 600 }
 .field { display: block; margin-top: 5px; width: 100%; min-width: 0; font-size: .9375rem; color: inherit; background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 9px 10px }
@@ -428,10 +431,13 @@ fieldset { min-width: 0 }
   .workspace { width: calc(100% - 32px); padding: 24px 0 32px }
   .create-desktop { display: none }
   .create-mobile { display: revert }
-  .create-layout .section-head { display: grid; gap: 12px; margin-bottom: 16px }
-  .create-layout .providers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px }
-  .destination-controls { display: grid; --destination-button-height: 44px }
-  .destination-sort { justify-content: space-between }
+  .create-layout .section-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-bottom: 14px }
+  .destination-controls { --destination-button-height: 28px; --destination-control-padding: 3px; flex-wrap: nowrap; gap: 6px }
+  .create-layout .providers { gap: 2px; border-radius: 8px }
+  .create-layout .provider { padding: 3px 5px; font-size: .75rem }
+  .destination-sort { display: block; min-width: 0; margin-inline-start: auto }
+  .destination-sort select { padding-inline: 7px 19px; font-size: .75rem }
+  .destination-sort .native-select-chevron { inset-inline-end: 8px; width: 6px; height: 6px }
   .create-view .intro { margin: 10px 0 20px }
   .create-layout .panel { padding: clamp(14px, 4vw, 20px) }
   .destination-list { max-height: min(32dvh, 19rem) }
@@ -448,7 +454,7 @@ fieldset { min-width: 0 }
   .duration-units { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px }
   .duration-units button[aria-pressed="true"] { border-color: var(--ring); background: var(--muted) }
   .duration-limit { margin-top: 8px }
-  .field, .menu-action, .theme-option, .provider { min-height: 44px }
+  .field, .menu-action, .theme-option { min-height: 44px }
   .admin-filters > label { flex-basis: calc((100% - 12px) / 2) }
   .admin-filters > .admin-search { flex-basis: 100% }
   .history-view .intro { margin-bottom: 16px }
@@ -474,5 +480,5 @@ fieldset { min-width: 0 }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0s !important }
-  .create-step, .profile-menu[data-state="open"] { animation: none }
+  .create-step, .destination-enter, .profile-menu[data-state="open"] { animation: none }
 }
