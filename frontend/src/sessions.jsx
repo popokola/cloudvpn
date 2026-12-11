@@ -1,10 +1,24 @@
-import {lazy, Suspense, useLayoutEffect, useRef, useState} from 'react';
+import {lazy, Suspense, useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {api, apiURL} from './state';
 import {date, flag, providerNames, useMutation} from './pages';
 import {Badge, Button, ButtonGroup, Card, Feedback, Input} from './ui';
 import {vpnStatus} from './vpn-status';
 
 const Cosmos = lazy(() => import('./cosmos'));
+
+function ExpiryCountdown({expires}) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const remaining = Math.ceil((Date.parse(expires) - now) / 1000);
+  if (!Number.isFinite(remaining)) return null;
+  if (remaining <= 0) return <p className="muted">Échéance de suppression atteinte</p>;
+  const digits = [Math.floor(remaining / 3600), Math.floor(remaining / 60) % 60, remaining % 60]
+    .map(value => String(value).padStart(2, '0')).join(':');
+  return <p className="muted">Suppression prévue dans <time role="timer" dateTime={`PT${remaining}S`}>{digits}</time></p>;
+}
 
 function SessionCard({session, location, macImport, reload, admin}) {
   const opening = useMutation();
@@ -81,6 +95,8 @@ function SessionCard({session, location, macImport, reload, admin}) {
       </div>
     </div>
     <p className="muted">{details.join(' · ')}</p>
+    {!rejected && !['deleting', 'cleanup-error'].includes(session.status) &&
+      <ExpiryCountdown expires={session.expires}/>}
     {shared && <div className="shared-details">
       <strong>{shared.used}/{shared.capacity} places occupées</strong>
       <span className="muted">{shared.rate_mbps} Mbit/s max. par client</span>

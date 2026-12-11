@@ -5,6 +5,7 @@ import {providerNames} from './pages';
 import {vpnStatus} from './vpn-status';
 
 const coordinates = {
+  'linode-fr-paris': [48.86, 2.35], 'linode-gb-london': [51.51, -0.13], 'linode-us-washington-dc': [38.95, -77.45],
   atl: [33.75, -84.39], ord: [41.88, -87.63], ewr: [40.71, -74.01],
   sea: [47.61, -122.33], ams: [52.37, 4.9], lhr: [51.51, -0.13],
   mxp: [45.46, 9.19], nrt: [35.68, 139.69], syd: [-33.87, 151.21],

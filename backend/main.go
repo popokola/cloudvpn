@@ -22,25 +22,28 @@ import (
 var client = &http.Client{Timeout: 25 * time.Second}
 
 var locations = []Location{
-	{"atl", "Atlanta", "vultr", "atl", "US"},
-	{"ord", "Chicago", "vultr", "ord", "US"},
-	{"ewr", "New York", "vultr", "ewr", "US"},
-	{"sea", "Seattle", "vultr", "sea", "US"},
-	{"ams", "Amsterdam", "vultr", "ams", "NL"},
-	{"lhr", "Londres", "vultr", "lhr", "GB"},
-	{"mxp", "Milan", "vultr", "mxp", "IT"},
-	{"nrt", "Tokyo", "vultr", "nrt", "JP"},
-	{"syd", "Sydney", "vultr", "syd", "AU"},
-	{"fsn1", "Falkenstein", "hetzner", "fsn1", "DE"},
-	{"hel1", "Helsinki", "hetzner", "hel1", "FI"},
-	{"ash", "Ashburn", "hetzner", "ash", "US"},
+	{"atl", "Atlanta", "vultr", "atl", "US", 0},
+	{"ord", "Chicago", "vultr", "ord", "US", 0},
+	{"ewr", "New York", "vultr", "ewr", "US", 0},
+	{"sea", "Seattle", "vultr", "sea", "US", 0},
+	{"ams", "Amsterdam", "vultr", "ams", "NL", 0},
+	{"lhr", "Londres", "vultr", "lhr", "GB", 0},
+	{"mxp", "Milan", "vultr", "mxp", "IT", 0},
+	{"nrt", "Tokyo", "vultr", "nrt", "JP", 0},
+	{"syd", "Sydney", "vultr", "syd", "AU", 0},
+	{"fsn1", "Falkenstein", "hetzner", "fsn1", "DE", 0},
+	{"hel1", "Helsinki", "hetzner", "hel1", "FI", 0},
+	{"ash", "Ashburn", "hetzner", "ash", "US", 0},
 }
 
-type Location struct{ ID, Name, Provider, Region, Country string }
+type Location struct {
+	ID, Name, Provider, Region, Country string
+	HourlyUSD                           float64 `json:"hourly_usd,omitempty"`
+}
 type Session struct {
 	Name, Provider, Region, ID, IP, Status, Error, ServerPublic, ClientPrivate, ClientPublic string
 	Created, Expires, CheckAfter                                                             time.Time
-	OwnerID, DeleteBy                                                                        string
+	OwnerID, DeleteBy, DestinationName                                                       string
 	Auto                                                                                     bool
 	PingMS                                                                                   float64
 	Shared                                                                                   sharedVPN `json:",omitzero"`
@@ -78,8 +81,15 @@ func (e *apiError) Error() string {
 	return fmt.Sprintf("%s API: HTTP %d - %s", e.Provider, e.Code, e.Detail)
 }
 func api(p, method, path string, body any, out any) error {
+	return providerRequest(context.Background(), p, method, path, body, out, "")
+}
+
+func providerRequest(ctx context.Context, p, method, path string, body any, out any, filter string) error {
 	base, key := "https://api.vultr.com/v2", os.Getenv("VULTR_API_KEY")
-	if p == "hetzner" {
+	switch p {
+	case "linode":
+		base, key = "https://api.linode.com/v4", os.Getenv("LINODE_TOKEN")
+	case "hetzner":
 		base, key = "https://api.hetzner.cloud/v1", os.Getenv("HCLOUD_TOKEN")
 	}
 	if key == "" {
@@ -93,12 +103,15 @@ func api(p, method, path string, body any, out any) error {
 		}
 		r = bytes.NewReader(b)
 	}
-	req, e := http.NewRequest(method, base+path, r)
+	req, e := http.NewRequestWithContext(ctx, method, base+path, r)
 	if e != nil {
 		return e
 	}
 	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("Content-Type", "application/json")
+	if filter != "" {
+		req.Header.Set("X-Filter", filter)
+	}
 	res, e := client.Do(req)
 	if e != nil {
 		return e
@@ -106,6 +119,14 @@ func api(p, method, path string, body any, out any) error {
 	defer res.Body.Close()
 	if method == "DELETE" && res.StatusCode == 404 {
 		return nil
+	}
+	if p == "linode" {
+		if res.StatusCode == http.StatusTooManyRequests {
+			return &linodeRateLimitError{until: linodeRetryTime(res.Header, time.Now())}
+		}
+		if res.StatusCode >= 300 {
+			return &apiError{p, res.StatusCode, http.StatusText(res.StatusCode)}
+		}
 	}
 	if res.StatusCode >= 300 {
 		// Only expose the provider's error message, never raw request data.
@@ -142,12 +163,14 @@ func wireGuardScript(priv, pub, packages string) string {
 	if pub != "" {
 		peer = fmt.Sprintf("[Peer]\nPublicKey = %s\nAllowedIPs = 10.77.0.2/32, fd77::2/128\n", pub)
 	}
-	isolation := ""
+	// Bootstrap user data can contain private keys. Deny tunnel access to cloud metadata.
+	isolation := "PostUp = iptables -I FORWARD -i wg0 -d 169.254.0.0/16 -j DROP\n" +
+		"PostDown = iptables -D FORWARD -i wg0 -d 169.254.0.0/16 -j DROP\n"
 	if pub == "" {
-		isolation = "PostUp = iptables -I FORWARD -i wg0 -o wg0 -j DROP; iptables -I INPUT -i wg0 -j DROP\n" +
+		isolation += "PostUp = iptables -I FORWARD -i wg0 -o wg0 -j DROP; iptables -I INPUT -i wg0 -j DROP\n" +
 			"PostDown = iptables -D FORWARD -i wg0 -o wg0 -j DROP; iptables -D INPUT -i wg0 -j DROP\n"
 		// Shared clients can reach the public internet but not cloud metadata or private networks.
-		for _, network := range []string{"169.254.0.0/16", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10"} {
+		for _, network := range []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10"} {
 			isolation += fmt.Sprintf("PostUp = iptables -I FORWARD -i wg0 -d %s -j DROP\n", network)
 			isolation += fmt.Sprintf("PostDown = iptables -D FORWARD -i wg0 -d %s -j DROP\n", network)
 		}
@@ -193,6 +216,9 @@ type H struct {
 }
 
 func create(s *Session, ud, plan string) (string, error) {
+	if s.Provider == "linode" {
+		return createLinode(s, ud)
+	}
 	if s.Provider == "vultr" {
 		id, e := strconv.Atoi(os.Getenv("VULTR_OS_ID"))
 		if e != nil {
@@ -207,6 +233,9 @@ func create(s *Session, ud, plan string) (string, error) {
 	return strconv.Itoa(h.Server.ID), e
 }
 func ip(s *Session) (string, error) {
+	if s.Provider == "linode" {
+		return linodeIP(s)
+	}
 	if s.Provider == "vultr" {
 		var v struct{ Instance V }
 		e := api(s.Provider, "GET", "/instances/"+s.ID, nil, &v)
@@ -328,6 +357,9 @@ func findHetznerInstance(s *Session) (string, error) {
 }
 
 func instancePath(s *Session) string {
+	if s.Provider == "linode" {
+		return linodeInstances + "/" + url.PathEscape(s.ID)
+	}
 	if s.Provider == "hetzner" {
 		return "/servers/" + url.PathEscape(s.ID)
 	}

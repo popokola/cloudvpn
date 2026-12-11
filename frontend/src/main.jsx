@@ -2,7 +2,7 @@ import {useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {toast} from 'sonner';
 import {api, useAccount, usePreferences, useQuery, useTheme, useView} from './state';
-import {BalancePage, Brand, CreatePage, Login, ProfilePage, VultrSettingsPage, displayName, useMutation} from './pages';
+import {BalancePage, Brand, CreatePage, Login, ProfilePage, ProviderSettingsPage, displayName, useMutation} from './pages';
 import {AccountsPage, HistoryPage, NewAccountPage} from './admin';
 import {SessionsPage} from './sessions';
 import {Feedback, Popover, Toaster} from './ui';
@@ -110,7 +110,6 @@ function Sidebar({account, view, theme, setTheme, onLogout, loggingOut, compact,
       </>}
     </Popover>
     <p className="build-version">
-      <span>v{__APP_VERSION__}</span>
       <span>{__BUILD_SHA__ || 'SHA inconnu'}</span>
     </p>
   </aside>;
@@ -129,6 +128,9 @@ function Dashboard({account, setAccount, theme, setTheme}) {
   }
   const platform = useQuery('/platform');
   const locations = useQuery('/locations');
+  const linodeLocations = useQuery(platform.data?.linode ? '/linode/locations' : null);
+  const destinations = [...(locations.data || []), ...(linodeLocations.data || [])];
+  const usingLinode = preferences.draft.provider === 'linode';
   const sessions = useQuery('/sessions?shared=1', 3000);
   const logout = useMutation();
 
@@ -139,21 +141,22 @@ function Dashboard({account, setAccount, theme, setTheme}) {
       <Feedback {...logout.notice}/>
       <Feedback message={preferences.error} error/>
       {view === 'create' && <CreatePage
-        account={account} defaultRate={defaultRate} platform={platform.data} locations={locations.data} locationError={locations.error}
-        reloadLocations={locations.reload} sessions={sessions} draft={preferences.draft} setDraft={preferences.setDraft}
+        account={account} defaultRate={defaultRate} platform={platform.data} locations={destinations} locationError={usingLinode ? linodeLocations.error : locations.error}
+        linodeLoading={linodeLocations.pending}
+        reloadLocations={usingLinode ? linodeLocations.reload : locations.reload} sessions={sessions} draft={preferences.draft} setDraft={preferences.setDraft}
         onCreated={() => {
           toast.success('Création du VPN lancée', {description: 'Suis son avancement dans VPN actifs.'});
           sessions.reload();
           location.hash = 'sessions';
         }}/>}
       {view === 'sessions' && <SessionsPage account={account} sessions={sessions} defaultRate={defaultRate} saveDefaultRate={saveDefaultRate}
-        platform={platform.data} locations={locations.data}/>}
+        platform={platform.data} locations={destinations}/>}
       {view === 'profile' && <ProfilePage account={account} onAccount={setAccount}/>}
       {view === 'accounts' && <AccountsPage account={account}/>}
       {view === 'account-new' && <NewAccountPage/>}
       {view === 'history' && <HistoryPage account={account}/>}
       {view === 'balance' && <BalancePage/>}
-      {view === 'settings' && <VultrSettingsPage/>}
+      {view === 'settings' && <ProviderSettingsPage/>}
     </main>
   </div>;
 }

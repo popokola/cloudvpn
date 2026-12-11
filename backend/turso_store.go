@@ -47,17 +47,23 @@ func (t *tursoStore) load() (store, map[string]loginSession, error) {
 	if err != nil {
 		return store{}, nil, err
 	}
-	hasSharedConfig := false
+	sessionColumns := make(map[string]bool)
 	for _, row := range columns[0].Rows {
-		if len(row) > 1 && row[1].Value == "shared_config" {
-			hasSharedConfig = true
-			break
+		if len(row) > 1 {
+			if name, ok := row[1].Value.(string); ok {
+				sessionColumns[name] = true
+			}
 		}
 	}
-	if !hasSharedConfig {
-		if _, err := t.client.execute(ctx, statement(`ALTER TABLE cloudvpn_vps_sessions
-			ADD COLUMN shared_config TEXT NOT NULL DEFAULT '{}'`)); err != nil {
-			return store{}, nil, fmt.Errorf("migration des VPS Turso : %w", err)
+	for _, column := range []struct{ name, definition string }{
+		{"shared_config", "TEXT NOT NULL DEFAULT '{}'"},
+		{"destination_name", "TEXT NOT NULL DEFAULT ''"},
+	} {
+		if !sessionColumns[column.name] {
+			query := "ALTER TABLE cloudvpn_vps_sessions ADD COLUMN " + column.name + " " + column.definition
+			if _, err := t.client.execute(ctx, statement(query)); err != nil {
+				return store{}, nil, fmt.Errorf("migration des VPS Turso : %w", err)
+			}
 		}
 	}
 
@@ -70,7 +76,7 @@ func (t *tursoStore) load() (store, map[string]loginSession, error) {
 			'Salt',password_salt,'PasswordHash',password_hash,'Version',version,'Preferences',json(preferences)
 		) FROM cloudvpn_users`),
 		statement(`SELECT json_object(
-			'Name',name,'OwnerID',owner_id,'Provider',provider,'Region',region,'ID',instance_id,
+			'Name',name,'OwnerID',owner_id,'Provider',provider,'Region',region,'DestinationName',destination_name,'ID',instance_id,
 			'IP',ip_address,'Status',status,'Error',last_error,'ServerPublic',server_public_key,
 			'ClientPrivate',client_private_key,'ClientPublic',client_public_key,'Created',created_at,
 			'Expires',expires_at,'CheckAfter',check_after,'DeleteBy',delete_by,
@@ -217,13 +223,13 @@ func (t *tursoStore) changes(db store, login map[string]loginSession) []tursoReq
 		}
 		sharedConfig, _ := json.Marshal(s.Shared)
 		ops = append(ops, statement(`INSERT INTO cloudvpn_vps_sessions
-			(name,owner_id,provider,region,instance_id,ip_address,status,last_error,server_public_key,
+			(name,owner_id,provider,region,destination_name,instance_id,ip_address,status,last_error,server_public_key,
 			client_private_key,client_public_key,created_at,expires_at,check_after,delete_by,automatic,ping_ms,shared_config)
-			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 			ON CONFLICT(name) DO UPDATE SET instance_id=excluded.instance_id,ip_address=excluded.ip_address,
 			status=excluded.status,last_error=excluded.last_error,check_after=excluded.check_after,
 			delete_by=excluded.delete_by,ping_ms=excluded.ping_ms,shared_config=excluded.shared_config`,
-			s.Name, s.OwnerID, s.Provider, s.Region, s.ID, s.IP, s.Status, s.Error, s.ServerPublic,
+			s.Name, s.OwnerID, s.Provider, s.Region, s.DestinationName, s.ID, s.IP, s.Status, s.Error, s.ServerPublic,
 			s.ClientPrivate, s.ClientPublic, dateValue(s.Created), dateValue(s.Expires), dateValue(s.CheckAfter),
 			s.DeleteBy, s.Auto, s.PingMS, string(sharedConfig)))
 	}

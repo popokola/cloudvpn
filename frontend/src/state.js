@@ -52,7 +52,7 @@ export function readDraft(userID) {
     // Ignore older or malformed drafts.
   }
   return {
-    provider: saved.provider === 'hetzner' ? 'hetzner' : 'vultr',
+    provider: ['hetzner', 'linode'].includes(saved.provider) ? saved.provider : 'vultr',
     location: typeof saved.location === 'string' ? saved.location : '',
     hours: typeof saved.hours === 'string' ? saved.hours : '2',
     mode: saved.mode === 'local' || saved.mode === 'mobile' ? saved.mode : null

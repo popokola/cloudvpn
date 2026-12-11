@@ -104,6 +104,8 @@ func (a *dashboard) listLocationPrices(w http.ResponseWriter, r *http.Request, _
 		prices, err = a.vultrLocationPrices()
 	case "hetzner":
 		prices, err = hetznerLocationPrices()
+	case "linode":
+		prices, err = linodeLocationPrices()
 	default:
 		http.Error(w, "Fournisseur inconnu.", http.StatusBadRequest)
 		return

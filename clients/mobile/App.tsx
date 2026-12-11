@@ -148,7 +148,7 @@ function Sessions({account, sessions, error, refreshing, onRefresh, onLogout, lo
         <Text style={styles.sessionTitle}>{session.destination}</Text>
         <Text style={styles.badge}>{labels[session.status] ?? session.status}</Text>
       </View>
-      <Text style={styles.muted}>{session.provider === 'hetzner' ? 'Hetzner' : 'Vultr'}</Text>
+      <Text style={styles.muted}>{session.provider === 'linode' ? 'Linode' : session.provider === 'hetzner' ? 'Hetzner' : 'Vultr'}</Text>
       <Text style={styles.muted}>Expire le {date.format(new Date(session.expires))}</Text>
     </View>)}
     {sessions?.some(session => session.profile) ? <Text style={styles.muted}>

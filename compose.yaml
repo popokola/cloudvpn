@@ -33,6 +33,8 @@ services:
       VULTR_API_KEY: "${VULTR_API_KEY:-}"
       VULTR_PLAN: "${VULTR_PLAN:-}"
       VULTR_OS_ID: "${VULTR_OS_ID:-}"
+      LINODE_TOKEN: "${LINODE_TOKEN:-}"
+      LINODE_PLAN: "${LINODE_PLAN:-g6-nanode-1}"
       HCLOUD_TOKEN: "${HCLOUD_TOKEN:-}"
       HCLOUD_SERVER_TYPE: "${HCLOUD_SERVER_TYPE:-cx23}"
     volumes:

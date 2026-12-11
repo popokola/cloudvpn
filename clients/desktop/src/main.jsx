@@ -140,7 +140,7 @@ function Dashboard({account, onLogout}) {
       {sessions?.map(session => <article key={session.name} className="panel session">
         <div>
           <h3>{session.destination}</h3>
-          <p className="muted">{session.provider === 'hetzner' ? 'Hetzner' : 'Vultr'} · {statusLabels[session.status] || session.status}</p>
+          <p className="muted">{session.provider === 'linode' ? 'Linode' : session.provider === 'hetzner' ? 'Hetzner' : 'Vultr'} · {statusLabels[session.status] || session.status}</p>
           <p className="muted">Expire le {date.format(new Date(session.expires))}</p>
         </div>
         {session.profile && <button className="primary"

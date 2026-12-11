@@ -19,8 +19,9 @@ import (
 )
 
 const (
-	maxUserHours = 4
-	maxVPSHours  = 32 * 24
+	maxUserHours  = 4
+	maxVPSHours   = 32 * 24
+	billingMargin = time.Minute
 )
 
 type sessionView struct {
@@ -53,6 +54,19 @@ func validSessionName(name string) bool {
 }
 
 func destination(s Session) string {
+	if s.DestinationName != "" {
+		return s.DestinationName
+	}
+	if s.Provider == "linode" {
+		switch s.Region {
+		case "fr-par":
+			return "Paris"
+		case "gb-lon":
+			return "Londres"
+		case "us-iad":
+			return "Washington DC"
+		}
+	}
 	for _, l := range locations {
 		if l.Provider == s.Provider && l.Region == s.Region {
 			return l.Name
@@ -159,6 +173,10 @@ func validateProvider(provider string) error {
 		if os.Getenv("VULTR_API_KEY") == "" || err != nil {
 			return errors.New("Vultr n’est pas encore configuré par l’administrateur.")
 		}
+	case "linode":
+		if os.Getenv("LINODE_TOKEN") == "" {
+			return errors.New("Linode n’est pas encore configuré par l’administrateur.")
+		}
 	case "hetzner":
 		if os.Getenv("HCLOUD_TOKEN") == "" {
 			return errors.New("Hetzner n’est pas encore configuré par l’administrateur.")
@@ -209,6 +227,31 @@ func (a *dashboard) startSession(w http.ResponseWriter, r *http.Request, u accou
 		if option.ID == input.Location {
 			location = option
 			break
+		}
+	}
+	if city, legacy := previousLinodeCities[input.Location]; legacy {
+		input.Location = city
+	}
+	if strings.HasPrefix(input.Location, linodeCityPrefix) {
+		if err := validateProvider("linode"); err != nil {
+			http.Error(w, err.Error(), http.StatusServiceUnavailable)
+			return
+		}
+		catalog, err := linodeCatalog.get()
+		if err != nil {
+			log.Print(err)
+			http.Error(w, "Le catalogue Linode est temporairement indisponible.", http.StatusServiceUnavailable)
+			return
+		}
+		for _, option := range catalog.locations {
+			if option.ID == input.Location {
+				location = option
+				break
+			}
+		}
+		if location.ID == "" {
+			http.Error(w, "Cette destination Linode est actuellement indisponible pour le plan configuré.", http.StatusConflict)
+			return
 		}
 	}
 	if location.ID == "" {
@@ -277,8 +320,11 @@ func (a *dashboard) startSession(w http.ResponseWriter, r *http.Request, u accou
 	now := time.Now()
 	s := Session{
 		Name: "cvpn-" + random()[:12], Provider: location.Provider, Region: location.Region, OwnerID: u.ID,
-		Status: "creating", Created: now, Expires: now.Add(time.Duration(input.Hours) * time.Hour),
+		Status: "creating", Created: now, Expires: now.Add(time.Duration(input.Hours)*time.Hour - billingMargin),
 		ClientPrivate: clientPrivate, ClientPublic: clientPublic, ServerPublic: serverPublic, Auto: input.Auto,
+	}
+	if s.Provider == "linode" {
+		s.DestinationName = location.Name
 	}
 	var userData string
 	if input.Shared {
@@ -492,6 +538,13 @@ func (a *dashboard) cleanSession(s Session, actor string) {
 	if s.Status != "create-rejected" {
 		if err := a.deleteInstance(&s, actor); err != nil {
 			s.CheckAfter = time.Now().Add(time.Minute)
+			if s.Provider == "linode" {
+				s.CheckAfter = time.Now().Add(5 * time.Second)
+				var limited *linodeRateLimitError
+				if errors.As(err, &limited) && limited.until.After(s.CheckAfter) {
+					s.CheckAfter = limited.until
+				}
+			}
 			a.setSession(s, "cleanup-error", err)
 			return
 		}
@@ -539,8 +592,11 @@ func (a *dashboard) deleteInstance(s *Session, actor string) error {
 	}
 	if s.ID == "" {
 		find := findVultrInstance
-		if s.Provider == "hetzner" {
+		switch s.Provider {
+		case "hetzner":
 			find = findHetznerInstance
+		case "linode":
+			find = findLinodeInstance
 		}
 		id, err := find(s)
 		if err != nil || id == "" {
@@ -555,6 +611,9 @@ func (a *dashboard) deleteInstance(s *Session, actor string) error {
 		if saveErr != nil {
 			log.Print(saveErr)
 		}
+	}
+	if s.Provider == "linode" {
+		return deleteLinode(s)
 	}
 	path := instancePath(s)
 	if err := api(s.Provider, "DELETE", path, nil, nil); err != nil {
@@ -573,23 +632,24 @@ func (a *dashboard) deleteInstance(s *Session, actor string) error {
 }
 
 func (a *dashboard) expireSessions(ctx context.Context) {
-	ticker := time.NewTicker(15 * time.Second)
-	defer ticker.Stop()
 	for {
-		a.checkSessions(time.Now())
+		next := a.checkSessions(time.Now())
+		timer := time.NewTimer(time.Until(next))
 		select {
 		case <-ctx.Done():
+			timer.Stop()
 			return
-		case <-ticker.C:
+		case <-timer.C:
 		}
 	}
 }
 
-func (a *dashboard) checkSessions(now time.Time) {
+func (a *dashboard) checkSessions(now time.Time) time.Time {
+	next := now.Add(15 * time.Second)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.turso != nil && a.turso.blocked != nil {
-		return
+		return next
 	}
 	for key, token := range a.login {
 		if !token.expires.After(now) {
@@ -603,10 +663,17 @@ func (a *dashboard) checkSessions(now time.Time) {
 	}
 	changed := false
 	for name, s := range a.db.Sessions {
-		if a.jobs[name] != "" || s.CheckAfter.After(now) {
+		if a.jobs[name] != "" {
 			continue
 		}
 		expiry := s.effectiveExpiry()
+		if s.DeleteBy == "" && expiry.After(now) {
+			next = minTime(next, expiry)
+		}
+		if s.CheckAfter.After(now) && (s.DeleteBy != "" || expiry.After(now)) {
+			next = minTime(next, s.CheckAfter)
+			continue
+		}
 		switch {
 		case s.DeleteBy != "":
 			a.jobs[name] = "delete"
@@ -651,6 +718,7 @@ func (a *dashboard) checkSessions(now time.Time) {
 			log.Print(err)
 		}
 	}
+	return next
 }
 
 func (a *dashboard) sessionProfile(w http.ResponseWriter, r *http.Request, user account) (Session, bool) {
