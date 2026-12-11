@@ -381,7 +381,7 @@ fieldset { min-width: 0 }
 .balance-numbers { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0 }
 .balance-numbers dt { color: var(--muted-foreground) }
 .balance-numbers dd { margin: 2px 0 0; font-size: 20px; font-weight: 650 }
-.provider-billing { display: inline-block; margin-top: 16px }
+.provider-billing-links { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 16px }
 
 .brand { font-size: 1rem }
 .nav-button, .profile-button, .menu-account .profile-label strong, .record strong { font-size: .875rem }
