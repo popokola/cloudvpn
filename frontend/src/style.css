@@ -242,7 +242,7 @@ fieldset { min-width: 0 }
 .session-card time[role="timer"] { font-variant-numeric: tabular-nums }
 .form-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px }
 .login-screen { display: grid; align-items: center; justify-items: center; min-height: 100dvh; padding: 16px }
-.login-panel { width: min(100%, 400px); padding: 32px }
+.login-panel { width: min(100%, 400px); padding: 32px; min-width: 0 }
 .login-panel .brand { padding: 0; margin-bottom: 20px }
 .login-panel h1 { font-size: 36px }
 .login-panel > button { margin-top: 10px }
@@ -332,8 +332,10 @@ fieldset { min-width: 0 }
 .status-badge[data-tone="error"] { background: var(--error-bg); color: var(--destructive) }
 .status-badge[data-tone="busy"] { background: var(--busy-bg); color: var(--busy-fg) }
 .session-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 12px }
-.session-qr { margin-top: 12px }
-.session-qr img { display: block; width: min(100%, 180px); height: auto; background: #fff; padding: 4px }
+.session-qr { display: grid; justify-items: center; gap: 16px; width: min(100%, 22rem); margin: 16px auto 0; padding: 20px; text-align: center }
+.session-qr img { display: block; width: min(100%, 192px); height: auto; background: #fff; border: 1px solid var(--border); border-radius: 12px }
+.session-qr h3 { margin: 0; font-size: 1rem; font-weight: 600 }
+.session-qr p { margin-top: 4px }
 .foot { margin-top: 18px; display: flex; gap: 8px 18px; flex-wrap: wrap }
 .foot a, .provider-billing { color: var(--muted-foreground); text-decoration: underline; text-underline-offset: 3px }
 .records { display: grid; overflow-wrap: anywhere }

@@ -4,14 +4,19 @@ import land from './cosmos-land.json';
 import {providerNames} from './pages';
 import {vpnStatus} from './vpn-status';
 
-const coordinates = {
-  'linode-fr-paris': [48.86, 2.35], 'linode-gb-london': [51.51, -0.13], 'linode-us-washington-dc': [38.95, -77.45],
-  atl: [33.75, -84.39], ord: [41.88, -87.63], ewr: [40.71, -74.01],
-  sea: [47.61, -122.33], ams: [52.37, 4.9], lhr: [51.51, -0.13],
-  mxp: [45.46, 9.19], nrt: [35.68, 139.69], syd: [-33.87, 151.21],
-  fsn1: [50.48, 12.37], hel1: [60.17, 24.94], ash: [39.04, -77.49],
-  par: [48.86, 2.35]
-};
+const cityCoordinates = new Map(Object.entries({
+  amsterdam: [52.37, 4.9], ashburn: [39.04, -77.49], atlanta: [33.75, -84.39],
+  chennai: [13.08, 80.27], chicago: [41.88, -87.63], dallas: [32.78, -96.8],
+  falkenstein: [50.48, 12.37], frankfurt: [50.11, 8.68], fremont: [37.55, -121.99],
+  helsinki: [60.17, 24.94], jakarta: [-6.21, 106.85],
+  london: [51.51, -0.13], londres: [51.51, -0.13], 'los angeles': [34.05, -118.24],
+  madrid: [40.42, -3.7], melbourne: [-37.81, 144.96], miami: [25.76, -80.19],
+  milan: [45.46, 9.19], mumbai: [19.08, 72.88], 'new york': [40.71, -74.01],
+  newark: [40.74, -74.17], osaka: [34.69, 135.5], paris: [48.86, 2.35],
+  'sao paulo': [-23.55, -46.63], seattle: [47.61, -122.33], singapore: [1.35, 103.82],
+  stockholm: [59.33, 18.07], sydney: [-33.87, 151.21], tokyo: [35.68, 139.69],
+  toronto: [43.65, -79.38], washington: [38.95, -77.45]
+}));
 const radians = Math.PI / 180;
 const range = (start, end, step) => Array.from({length: Math.floor((end - start) / step) + 1}, (_, index) => start + index * step);
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -59,16 +64,21 @@ function getMarkers(sessions, locations) {
   for (const session of sessions) {
     if (['create-rejected', 'deleting'].includes(session.status)) continue;
     const location = locations.find(item => item.Provider === session.provider && item.Name === session.destination);
-    const id = location?.ID || (session.provider === 'vultr' && session.destination === 'Paris' ? 'par' : '');
-    if (!coordinates[id]) continue;
-    const marker = groups.get(id) || {id, city: session.destination, provider: session.provider, sessions: []};
+    const city = session.destination.split(',')[0].normalize('NFD').replace(/\p{M}|\./gu, '')
+      .trim().toLowerCase().replace(/ (?:expansion|\d+)$/, '');
+    const {Latitude, Longitude} = location || {};
+    const coordinates = Number.isFinite(Latitude) && Math.abs(Latitude) <= 90 &&
+      Number.isFinite(Longitude) && Math.abs(Longitude) <= 180
+      ? [Latitude, Longitude]
+      : cityCoordinates.get(city) || cityCoordinates.get(city.replace(/ [a-z]{2}$/, ''));
+    if (!coordinates) continue;
+    const [lat, lon] = coordinates;
+    const id = `${lat},${lon}`;
+    const marker = groups.get(id) || {id, lat, lon, city: session.destination, sessions: []};
     marker.sessions.push(session);
     groups.set(id, marker);
   }
-  return [...groups.values()].map(marker => {
-    const [lat, lon] = coordinates[marker.id];
-    return {...marker, lat, lon};
-  });
+  return [...groups.values()];
 }
 
 function panGlobe(canvas, view, dx, dy) {
@@ -345,7 +355,7 @@ export default function Cosmos({sessions, locations, onDetails}) {
           const free = session.shared && Math.max(0, session.shared.capacity - session.shared.used);
           return <div className="cosmos-server" key={session.name}>
             <div className="cosmos-server-status">
-              <strong>{providerNames[session.provider]}</strong>
+              <strong>{providerNames[session.provider] || session.provider}</strong>
               <Badge tone={tone}>{label}</Badge>
             </div>
             <p className="muted">{session.shared
