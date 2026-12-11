@@ -183,6 +183,7 @@ fieldset { min-width: 0 }
 .step-heading { scroll-margin-block: 16px }
 .step-heading:focus { outline: none }
 .destination-list { overflow: auto; overscroll-behavior: contain; max-height: min(45dvh, 29rem); padding: 3px; margin: -3px }
+.destination-scroll-hint { display: flex; margin: 8px auto 0; color: var(--muted-foreground); font-size: .8125rem }
 .vpn-type-picker { display: grid; gap: 8px; margin-top: 16px; padding-bottom: 16px; margin-bottom: 16px; border-bottom: 1px solid var(--border) }
 .vpn-type-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: 6px; max-width: 24rem }
 .vpn-type-options button[aria-pressed="true"] { border-color: var(--ring); background: var(--muted) }
@@ -440,7 +441,7 @@ fieldset { min-width: 0 }
   .destination-sort .native-select-chevron { inset-inline-end: 8px; width: 6px; height: 6px }
   .create-view .intro { margin: 10px 0 20px }
   .create-layout .panel { padding: clamp(14px, 4vw, 20px) }
-  .destination-list { max-height: min(32dvh, 19rem) }
+  .destination-list { max-height: min(44dvh, 26rem) }
   .destination-list .cards { grid-template-columns: minmax(0, 1fr) }
   .destination-list .card { min-height: 52px; padding-inline: 12px }
   .destination-actions button { width: 100% }

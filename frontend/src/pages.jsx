@@ -93,6 +93,43 @@ function durationLabel(hours) {
   return hours >= 24 && hours % 24 === 0 ? hours / 24 + ' j' : hours + ' h';
 }
 
+function DestinationList({children}) {
+  const list = useRef(null);
+  const [scrollDirection, setScrollDirection] = useState(null);
+
+  useLayoutEffect(() => {
+    const element = list.current;
+    function updateScrollDirection() {
+      const maxScroll = element.scrollHeight - element.clientHeight;
+      setScrollDirection(maxScroll <= 1 ? null : maxScroll - element.scrollTop > 1 ? 'down' : 'up');
+    }
+    const observer = new ResizeObserver(updateScrollDirection);
+    observer.observe(element);
+    observer.observe(element.firstElementChild);
+    element.addEventListener('scroll', updateScrollDirection, {passive: true});
+    updateScrollDirection();
+    return () => {
+      observer.disconnect();
+      element.removeEventListener('scroll', updateScrollDirection);
+    };
+  }, []);
+
+  const down = scrollDirection === 'down';
+  return <>
+    <div ref={list} className="destination-list" role="region" aria-label="Destinations disponibles" tabIndex={0}>
+      <div>{children}</div>
+    </div>
+    {scrollDirection && <Button variant="ghost" className="destination-scroll-hint" onClick={() => {
+      const element = list.current;
+      const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+      element.scrollTo({top: down ? element.scrollTop + element.clientHeight * .8 : 0, behavior});
+    }}>
+      {down ? 'Plus de destinations' : 'Revenir en haut'}
+      <span aria-hidden="true">{down ? '↓' : '↑'}</span>
+    </Button>}
+  </>;
+}
+
 export function CreatePage({account, defaultRate, platform, locations = [], locationError, reloadLocations, linodeLoading, sessions, draft, setDraft, onCreated}) {
   const create = useMutation();
   const [shared, setShared] = useState(true);
@@ -255,7 +292,7 @@ export function CreatePage({account, defaultRate, platform, locations = [], loca
                 <Feedback message={cityPrices.error} error/>
                 <Button onClick={cityPrices.reload}>Réessayer les tarifs</Button>
               </div>}
-              {selected && <div className="destination-list" role="region" aria-label="Destinations disponibles" tabIndex={0}>
+              {selected && <DestinationList>
                 {[...groups].map(([continent, group]) => <fieldset className="region" key={continent}>
                   <legend>{continent}</legend>
                   <div className="cards">
@@ -279,7 +316,7 @@ export function CreatePage({account, defaultRate, platform, locations = [], loca
                     </label>)}
                   </div>
                 </fieldset>)}
-              </div>}
+              </DestinationList>}
               {!selected && !locationError && <p className="muted" role="status">
                 {locations.length ? 'Aucune destination disponible.' : 'Chargement des destinations…'}
               </p>}
