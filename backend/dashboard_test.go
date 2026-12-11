@@ -210,14 +210,77 @@ func TestSessionIsolationAndFilenames(t *testing.T) {
 	}
 }
 
+func TestUnavailableVultrPlanDoesNotCreateSession(t *testing.T) {
+	a, owner, _, _ := testDashboard(t)
+	t.Setenv("VULTR_API_KEY", "test")
+	t.Setenv("VULTR_PLAN", "preferred,fallback")
+	t.Setenv("VULTR_OS_ID", "1")
+	old := client
+	client = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.Method != http.MethodGet || r.URL.Path != "/v2/regions/ams/availability" {
+			t.Errorf("unexpected Vultr request: %s %s", r.Method, r.URL.Path)
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"available_plans":["unconfigured"]}`))}, nil
+	})}
+	t.Cleanup(func() { client = old })
+
+	r := dashboardRequest(a, owner.ID, "POST", "/api/sessions", `{"location":"ams","hours":4}`)
+	if r.Code != http.StatusConflict || !strings.Contains(r.Body.String(), "Amsterdam") {
+		t.Fatalf("unavailable plan: %d %s", r.Code, r.Body)
+	}
+	if len(a.db.Sessions) != 0 || len(a.db.History) != 0 {
+		t.Fatal("unavailable plan created a session or audit event")
+	}
+}
+
+func TestVultrUsesLowestRegionalPriceIncludingVX1(t *testing.T) {
+	t.Setenv("VULTR_API_KEY", "test")
+	old := client
+	client = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		var body string
+		switch r.URL.Path {
+		case "/v2/regions/ams/availability":
+			body = `{"available_plans":["existing","vx1-c-2c-4g","vx1-c-2c-4g-120s","vx1-g-2c-8g-120s"]}`
+		case "/v2/plans":
+			body = `{"plans":[
+				{"id":"existing","hourly_cost":0.04,"location_cost":{"ams":{"hourly_cost":0.06}}},
+				{"id":"vx1-c-2c-4g","hourly_cost":0.03},
+				{"id":"vx1-c-2c-4g-120s","hourly_cost":0.056},
+				{"id":"vx1-g-2c-8g-120s","hourly_cost":0.076}
+			]}`
+		default:
+			t.Errorf("unexpected Vultr request: %s %s", r.Method, r.URL.Path)
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})}
+	t.Cleanup(func() { client = old })
+
+	plan, err := availableVultrPlan("ams", "existing")
+	if err != nil || plan != "vx1-c-2c-4g-120s" {
+		t.Fatalf("plan = %q, err = %v", plan, err)
+	}
+}
+
 func TestConcurrentQuotaAndHistory(t *testing.T) {
 	a, owner, _, admin := testDashboard(t)
 	t.Setenv("VULTR_API_KEY", "test")
-	t.Setenv("VULTR_PLAN", "test")
+	t.Setenv("VULTR_PLAN", "preferred, fallback, other")
 	t.Setenv("VULTR_OS_ID", "1")
 	old := client
 	client = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		body := `{"instance":{"id":"test-instance","main_ip":"192.0.2.1"}}`
+		if r.Method == http.MethodGet && r.URL.Path == "/v2/regions/ams/availability" {
+			body = `{"available_plans":["other","fallback"]}`
+		}
+		if r.Method == http.MethodGet && r.URL.Path == "/v2/plans" {
+			body = `{"plans":[{"id":"fallback","hourly_cost":0.04},{"id":"other","hourly_cost":0.03,"location_cost":{"ams":{"hourly_cost":0.05}}}]}`
+		}
+		if r.Method == http.MethodPost && r.URL.Path == "/v2/instances" {
+			var request struct{ Plan string }
+			if err := json.NewDecoder(r.Body).Decode(&request); err != nil || request.Plan != "fallback" {
+				t.Errorf("expected configured fallback plan, got %q (%v)", request.Plan, err)
+			}
+		}
 		if r.Method == "DELETE" {
 			return &http.Response{StatusCode: 204, Body: http.NoBody}, nil
 		}
