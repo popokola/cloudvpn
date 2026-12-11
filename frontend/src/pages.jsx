@@ -282,7 +282,7 @@ export function CreatePage({account, defaultRate, platform, locations = [], loca
                 <p className="create-price-total">{dollars.format(quote.estimate_usd)}</p>
                 <p className="create-price-detail">{quote.plan} · {dollars.format(quote.hourly_usd)}/h</p>
                 <p className="create-price-detail">Simulation sur un mois · {dollars.format(quote.monthly_usd)}</p>
-                {quote.monthly_usd > 5 && <p className="create-price-warning">Attention, ce plan dépasse 5 $ US par mois.</p>}
+                {quote.monthly_usd > 5 && <p className="create-price-warning">Attention, plus de 5 $ US/mois.</p>}
                 {!quote.allowed && <Feedback error message={`Toutes les offres Vultr compatibles à ${selected.Name} dépassent ${dollars.format(quote.budget_cents / 100)} pour cette durée.`}/>}
               </>}
               {quote && !quote.plan && <Feedback error message="Aucun plan Vultr compatible et tarifé dans cette ville."/>}
