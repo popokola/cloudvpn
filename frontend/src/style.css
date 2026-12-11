@@ -38,6 +38,7 @@
   --error-bg: #f8eaea;
   --busy-bg: #f8f0e2;
   --busy-fg: #80530c;
+  --price-warning: #994500;
   --popover-shadow: 0 2px 6px #0000000a, 0 12px 30px #0000001a;
 }
 
@@ -64,6 +65,7 @@
   --error-bg: #41292d;
   --busy-bg: #3e3323;
   --busy-fg: #efcf97;
+  --price-warning: #ffb268;
   --popover-shadow: 0 2px 8px #0005, 0 17px 38px #0006;
 }
 
@@ -205,6 +207,12 @@ fieldset { min-width: 0 }
 .duration-field-label { display: block; margin-bottom: 6px; font-size: .875rem; font-weight: 600 }
 .create-confirm { display: flex; align-items: center; justify-content: space-between; gap: 16px; border-top: 1px solid var(--border); margin-top: 20px; padding-top: 16px }
 .create-confirm-info { min-width: 0 }
+.create-price { grid-column: 2; display: grid; justify-items: end; gap: 3px; min-width: 0; align-self: start; text-align: right }
+.create-price-box { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; padding: 6px 9px; border-radius: 8px; background: var(--background) }
+.create-price-label { color: var(--muted-foreground); font-size: .875rem; font-weight: 600 }
+.create-price-total { font-size: 1rem; font-weight: 650; line-height: 1.2; font-variant-numeric: tabular-nums }
+.create-price-detail { color: var(--muted-foreground); font-size: .8125rem; overflow-wrap: anywhere }
+.create-price-warning { color: var(--price-warning); font-size: .8125rem; font-weight: 600 }
 .create-confirm .create-submit { flex: none; min-width: 10rem }
 .duration-input { display: grid; grid-template-columns: minmax(0, 1fr) minmax(6.75rem, auto) }
 .duration-input .field { margin-top: 0; height: 100%; min-height: 44px }
@@ -419,6 +427,7 @@ fieldset { min-width: 0 }
   .create-settings { grid-template-columns: minmax(0, 1fr) }
   .create-layout .fields { gap: 14px; margin-top: 16px }
   .create-confirm { flex-direction: column; align-items: stretch; gap: 12px }
+  .create-price { grid-column: 1 }
   .duration-presets { gap: 8px }
   .duration-input { grid-template-columns: minmax(0, 1fr) }
   .duration-input input { border-radius: 8px }

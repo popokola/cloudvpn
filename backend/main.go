@@ -14,7 +14,6 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -191,87 +190,6 @@ type H struct {
 	PublicNet struct {
 		IPv4 struct{ IP string } `json:"ipv4"`
 	} `json:"public_net"`
-}
-
-func availableVultrPlan(region, configuredPlans string) (string, error) {
-	var availability struct {
-		Plans []string `json:"available_plans"`
-	}
-	path := "/regions/" + url.PathEscape(region) + "/availability"
-	if err := api("vultr", http.MethodGet, path, nil, &availability); err != nil {
-		return "", err
-	}
-	if availability.Plans == nil {
-		return "", fmt.Errorf("Vultr : réponse de disponibilité sans liste de plans")
-	}
-	candidates := make([]string, 0, 3)
-	for plan := range strings.SplitSeq(configuredPlans+",vx1-c-2c-4g-120s,vx1-g-2c-8g-120s", ",") {
-		plan = strings.TrimSpace(plan)
-		if plan != "" && slices.Contains(availability.Plans, plan) && !slices.Contains(candidates, plan) {
-			candidates = append(candidates, plan)
-		}
-	}
-	switch len(candidates) {
-	case 0:
-		return "", nil
-	case 1:
-		return candidates[0], nil
-	}
-	return cheapestVultrPlan(region, candidates)
-}
-
-func cheapestVultrPlan(region string, candidates []string) (string, error) {
-	type cost struct {
-		Hourly *float64 `json:"hourly_cost"`
-	}
-	prices := make(map[string]float64, len(candidates))
-	query := url.Values{"type": {"all"}, "per_page": {"500"}}
-	seenCursors := make(map[string]bool)
-	for {
-		var catalog struct {
-			Plans []struct {
-				ID string
-				cost
-				LocationCost map[string]cost `json:"location_cost"`
-			}
-			Meta struct{ Links struct{ Next string } }
-		}
-		if err := api("vultr", http.MethodGet, "/plans?"+query.Encode(), nil, &catalog); err != nil {
-			return "", err
-		}
-		for _, plan := range catalog.Plans {
-			if !slices.Contains(candidates, plan.ID) {
-				continue
-			}
-			hourly := plan.Hourly
-			if local := plan.LocationCost[region]; local.Hourly != nil {
-				hourly = local.Hourly
-			}
-			if hourly != nil && *hourly >= 0 {
-				prices[plan.ID] = *hourly
-			}
-		}
-		next := catalog.Meta.Links.Next
-		if next == "" || len(prices) == len(candidates) {
-			break
-		}
-		if seenCursors[next] {
-			return "", fmt.Errorf("Vultr : pagination du catalogue de plans invalide")
-		}
-		seenCursors[next] = true
-		query.Set("cursor", next)
-	}
-	best := candidates[0]
-	for _, candidate := range candidates {
-		price, ok := prices[candidate]
-		if !ok {
-			return "", fmt.Errorf("Vultr : tarif horaire absent pour le plan %s à %s", candidate, region)
-		}
-		if price < prices[best] {
-			best = candidate
-		}
-	}
-	return best, nil
 }
 
 func create(s *Session, ud, plan string) (string, error) {

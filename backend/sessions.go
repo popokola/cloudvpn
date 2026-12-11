@@ -156,7 +156,7 @@ func validateProvider(provider string) error {
 	switch provider {
 	case "vultr":
 		_, err := strconv.Atoi(os.Getenv("VULTR_OS_ID"))
-		if os.Getenv("VULTR_API_KEY") == "" || os.Getenv("VULTR_PLAN") == "" || err != nil {
+		if os.Getenv("VULTR_API_KEY") == "" || err != nil {
 			return errors.New("Vultr n’est pas encore configuré par l’administrateur.")
 		}
 	case "hetzner":
@@ -219,17 +219,25 @@ func (a *dashboard) startSession(w http.ResponseWriter, r *http.Request, u accou
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		return
 	}
-	var plan string
+	var offer vultrOffer
+	var policy vultrPolicy
 	if location.Provider == "vultr" {
-		var err error
-		plan, err = availableVultrPlan(location.Region, os.Getenv("VULTR_PLAN"))
+		a.mu.Lock()
+		policy = a.vultrPolicyLocked()
+		a.mu.Unlock()
+		options, err := availableVultrOptions(location.Region, policy, fetchVultrCatalog)
 		if err != nil {
 			log.Print(err)
 			http.Error(w, "Impossible de vérifier la disponibilité des plans Vultr. Réessaie dans un instant.", http.StatusServiceUnavailable)
 			return
 		}
-		if plan == "" {
-			http.Error(w, fmt.Sprintf("Aucun plan Vultr configuré n’est disponible à %s. Choisis une autre destination ou Hetzner.", location.Name), http.StatusConflict)
+		offer = options.selectOffer(input.Hours)
+		if offer.Plan == "" {
+			http.Error(w, fmt.Sprintf("Aucun plan Vultr compatible et tarifé n’est disponible à %s.", location.Name), http.StatusConflict)
+			return
+		}
+		if !offer.withinBudget(input.Hours, options.BudgetCents) {
+			http.Error(w, fmt.Sprintf("Toutes les offres Vultr compatibles à %s dépassent le plafond de %.2f $ US pour %d h.", location.Name, float64(options.BudgetCents)/100, input.Hours), http.StatusConflict)
 			return
 		}
 	}
@@ -245,6 +253,10 @@ func (a *dashboard) startSession(w http.ResponseWriter, r *http.Request, u accou
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if location.Provider == "vultr" && policy != a.vultrPolicyLocked() {
+		http.Error(w, "Les réglages Vultr ont changé. Actualise l’estimation avant de réessayer.", http.StatusConflict)
+		return
+	}
 	if current, exists := a.db.Users[u.ID]; !exists || current.Disabled || (input.Shared && !current.Admin) {
 		http.Error(w, "Connexion requise.", http.StatusUnauthorized)
 		return
@@ -292,7 +304,7 @@ func (a *dashboard) startSession(w http.ResponseWriter, r *http.Request, u accou
 		return
 	}
 	a.jobs[s.Name] = "create"
-	go a.provision(s, userData, plan)
+	go a.provision(s, userData, offer.Plan)
 	w.WriteHeader(http.StatusAccepted)
 }
 
