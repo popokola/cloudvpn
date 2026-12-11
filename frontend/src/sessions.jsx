@@ -1,7 +1,7 @@
 import {lazy, Suspense, useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {api, apiURL} from './state';
-import {date, flag, providerNames, useMutation} from './pages';
-import {Badge, Button, ButtonGroup, Card, Feedback, Input} from './ui';
+import {date, providerNames, useMutation} from './pages';
+import {Badge, Button, ButtonGroup, Card, CountryFlag, Feedback, Input} from './ui';
 import {vpnStatus} from './vpn-status';
 
 const Cosmos = lazy(() => import('./cosmos'));
@@ -86,7 +86,7 @@ function SessionCard({session, location, macImport, reload, admin}) {
   return <Card className="panel session-card" id={'vpn-' + session.name} tabIndex={-1}>
     <div className="session-head">
       <h2 className="session-destination">
-        {location && <span className="flag" aria-hidden="true">{flag(location.Country)}</span>}
+        <CountryFlag country={location?.Country}/>
         {session.destination} · {providerNames[session.provider]}
       </h2>
       <div className="session-badges">

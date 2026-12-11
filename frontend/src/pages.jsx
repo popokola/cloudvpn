@@ -1,7 +1,7 @@
 import {useLayoutEffect, useRef, useState} from 'react';
 import {toast} from 'sonner';
 import {api, useQuery} from './state';
-import {Button, ButtonGroup, Card, Feedback, Input, NativeSelect} from './ui';
+import {Button, ButtonGroup, Card, CountryFlag, Feedback, Input, NativeSelect} from './ui';
 
 export const providerNames = {vultr: 'Vultr', hetzner: 'Hetzner', linode: 'Linode'};
 export const date = new Intl.DateTimeFormat('fr', {dateStyle: 'medium', timeStyle: 'short'});
@@ -26,10 +26,6 @@ const continents = {
   CA: 'Amérique du Nord', BR: 'Amérique du Sud', JP: 'Asie-Pacifique', AU: 'Asie-Pacifique',
   IN: 'Asie-Pacifique', ID: 'Asie-Pacifique', SG: 'Asie-Pacifique'
 };
-
-export function flag(country) {
-  return String.fromCodePoint(...Array.from(country, letter => letter.charCodeAt(0) + 127397));
-}
 
 export function displayName(account) {
   return [account.first_name, account.last_name].filter(Boolean).join(' ') || account.email;
@@ -108,6 +104,34 @@ export function CreatePage({account, defaultRate, platform, locations = [], loca
   const [sort, setSort] = useState('region');
   const stepHeading = useRef(null);
   const moveFocus = useRef(false);
+  const destinationSize = useRef(null);
+
+  useLayoutEffect(() => {
+    const frame = destinationSize.current;
+    if (!frame) return;
+    const content = frame.firstElementChild;
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let height = content.getBoundingClientRect().height;
+    let animation;
+    const observer = new ResizeObserver(() => {
+      const nextHeight = content.getBoundingClientRect().height;
+      if (nextHeight === height) return;
+      const startHeight = animation?.playState === 'running' ? frame.getBoundingClientRect().height : height;
+      height = nextHeight;
+      animation?.cancel();
+      if (reducedMotion.matches) return;
+      animation = frame.animate([
+        {height: startHeight + 'px', overflow: 'clip'},
+        {height: nextHeight + 'px', overflow: 'clip'}
+      ], {duration: 220, easing: 'ease-out'});
+    });
+    observer.observe(content);
+    return () => {
+      observer.disconnect();
+      animation?.cancel();
+    };
+  }, [step]);
+
 
   useLayoutEffect(() => {
     if (!moveFocus.current) return;
@@ -210,7 +234,7 @@ export function CreatePage({account, defaultRate, platform, locations = [], loca
               )}
             </ButtonGroup>
             <label className="destination-sort">
-              <span>Trier par</span>
+              <span className="max-sm:sr-only">Trier par</span>
               <NativeSelect value={sort} onChange={event => setSort(event.target.value)}>
                 <option value="region">Région</option>
                 <option value="price">Prix croissant</option>
@@ -218,51 +242,57 @@ export function CreatePage({account, defaultRate, platform, locations = [], loca
             </label>
           </div>
         </div>
-        <Feedback message={locationError} error/>
-        {locationError && <Button className="retry-locations" onClick={reloadLocations}>Réessayer</Button>}
-        {isLinode && !selected && !locationError && <p className="muted" role="status">
-          {linodeLoading ? 'Chargement des destinations Linode…' : 'Aucune destination disponible pour ce plan Linode.'}
-        </p>}
-        {byPrice && cityPrices.pending && <p className="muted destination-price-status" role="status">Chargement des tarifs…</p>}
-        {byPrice && cityPrices.error && <div className="destination-price-status">
-          <Feedback message={cityPrices.error} error/>
-          <Button onClick={cityPrices.reload}>Réessayer les tarifs</Button>
-        </div>}
-        {selected && <div className="destination-list" role="region" aria-label="Destinations disponibles" tabIndex={0}>
-          {[...groups].map(([continent, group]) => <fieldset className="region" key={continent}>
-            <legend>{continent}</legend>
-            <div className="cards">
-              {group.map(location => <label className="card" key={location.ID}>
-                <input type="radio" name="location" value={location.ID} checked={selected?.ID === location.ID}
-                  onChange={() => update({provider: draft.provider, location: location.ID})}/>
-                <span className="flag" aria-hidden="true">{flag(location.Country)}</span>
-                <span><span className="city">{location.Name}</span><span className="country">
-                  {location.ID === 'ewr' ? 'États-Unis · New Jersey' : countries.of(location.Country)}
-                </span>
-                  {(byPrice || isLinode) && priceFormat && <span className="country destination-price">
-                    {priceByID?.[location.ID] === undefined
-                      ? 'Tarif indisponible'
-                      : `${location.Provider === 'vultr' ? 'Dès ' : ''}${priceFormat.format(priceByID[location.ID])}/h`}
-                  </span>}
-                </span>
-                <svg className="location-indicator" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-                  <path d="m3 8 3 3 7-6" fill="none" stroke="currentColor" strokeWidth="1.75"
-                    strokeLinecap="round" strokeLinejoin="round"/>
-                </svg>
-              </label>)}
+        <div ref={destinationSize}>
+          <div className="destination-content">
+            <div className="destination-enter" key={draft.provider + (selected ? '-ready' : '-empty')}>
+              <Feedback message={locationError} error/>
+              {locationError && <Button className="retry-locations" onClick={reloadLocations}>Réessayer</Button>}
+              {isLinode && !selected && !locationError && <p className="muted" role="status">
+                {linodeLoading ? 'Chargement des destinations Linode…' : 'Aucune destination disponible pour ce plan Linode.'}
+              </p>}
+              {byPrice && cityPrices.pending && <p className="muted destination-price-status" role="status">Chargement des tarifs…</p>}
+              {byPrice && cityPrices.error && <div className="destination-price-status">
+                <Feedback message={cityPrices.error} error/>
+                <Button onClick={cityPrices.reload}>Réessayer les tarifs</Button>
+              </div>}
+              {selected && <div className="destination-list" role="region" aria-label="Destinations disponibles" tabIndex={0}>
+                {[...groups].map(([continent, group]) => <fieldset className="region" key={continent}>
+                  <legend>{continent}</legend>
+                  <div className="cards">
+                    {group.map(location => <label className="card" key={location.ID}>
+                      <input type="radio" name="location" value={location.ID} checked={selected?.ID === location.ID}
+                        onChange={() => update({provider: draft.provider, location: location.ID})}/>
+                      <CountryFlag country={location.Country}/>
+                      <span><span className="city">{location.Name}</span><span className="country">
+                        {location.ID === 'ewr' ? 'États-Unis · New Jersey' : countries.of(location.Country)}
+                      </span>
+                        {(byPrice || isLinode) && priceFormat && <span className="country destination-price">
+                          {priceByID?.[location.ID] === undefined
+                            ? 'Tarif indisponible'
+                            : `${location.Provider === 'vultr' ? 'Dès ' : ''}${priceFormat.format(priceByID[location.ID])}/h`}
+                        </span>}
+                      </span>
+                      <svg className="location-indicator" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                        <path d="m3 8 3 3 7-6" fill="none" stroke="currentColor" strokeWidth="1.75"
+                          strokeLinecap="round" strokeLinejoin="round"/>
+                      </svg>
+                    </label>)}
+                  </div>
+                </fieldset>)}
+              </div>}
+              {!selected && !locationError && <p className="muted" role="status">
+                {locations.length ? 'Aucune destination disponible.' : 'Chargement des destinations…'}
+              </p>}
             </div>
-          </fieldset>)}
-        </div>}
-        {!selected && !locationError && <p className="muted" role="status">
-          {locations.length ? 'Aucune destination disponible.' : 'Chargement des destinations…'}
-        </p>}
+          </div>
+        </div>
         <div className="destination-actions">
           <Button type="submit" variant="primary" disabled={!selected}>Continuer</Button>
         </div>
       </Card> : <>
         <Card className="panel create-step destination-recap" aria-label="Destination choisie">
           {selected && <>
-            <span className="flag" aria-hidden="true">{flag(selected.Country)}</span>
+            <CountryFlag country={selected.Country}/>
             <div className="destination-recap-label">
               <strong>{selected.Name}</strong>
               <span className="muted">
