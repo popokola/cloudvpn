@@ -83,7 +83,7 @@ function WindowsConnection({selected}) {
   }, []);
 
   async function change(profile) {
-    setPending(profile ? 'Connexion à ' + profile.destination + '…' : 'Déconnexion…');
+    setPending(profile ? 'Récupération du profil…' : 'Déconnexion…');
     setError('');
     try {
       setState(await (profile ? client.connect(profile.name) : client.disconnect()));
@@ -103,7 +103,7 @@ function WindowsConnection({selected}) {
     <section className="connection-status" aria-label="État du tunnel">
       <div className="connection-icon"><img src={logo} alt="" width="42" height="42"/></div>
       <div aria-live="polite">
-        <h2><span className="status-dot" style={active && !busy ? {background: '#20a464'} : undefined}/>{pending || title}</h2>
+        <h2><span className="status-dot" style={active && !busy ? {background: '#20a464'} : undefined}/>{state.status === 'connecting' ? 'Connexion à ' + state.destination + '…' : pending || title}</h2>
         <p className="muted">{active ? state.destination : selected?.destination || 'Sélectionne un profil VPN.'}</p>
       </div>
       <div className="vpn-actions">
@@ -331,7 +331,7 @@ function App() {
     setRememberError('');
   }, []);
   return <>
-    {client.integratedTitleBar && <div className="window-drag" aria-hidden="true"/>}
+    {client.integratedTitleBar && <div className={client.tunnel ? 'window-drag windows' : 'window-drag'} aria-hidden="true"/>}
     {restoring ? <main className="centered muted" role="status">Vérification de la session…</main>
       : account ? <Dashboard account={account} rememberError={rememberError} onLogout={onLogout}/>
       : <Login notice={restoreError ? 'Impossible de restaurer la session enregistrée.' : notice}

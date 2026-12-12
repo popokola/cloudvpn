@@ -1,3 +1,4 @@
+import {checkedProfile, decodeProfileQR} from './windows-profile.mjs';
 import {spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
 import {join} from 'node:path';
@@ -70,7 +71,7 @@ export function windowsTunnel(api, launch = () => spawn(
         const profile = (await api.sessions()).find(p => p.name === name && p.profile && !p.busy);
         const expires = Date.parse(profile?.expires);
         if (!(expires > Date.now())) throw new Error('Ce VPN est indisponible ou expiré.');
-        const configuration = await api.profile(name);
+        const configuration = checkedProfile(await api.profile(name, decodeProfileQR), profile.ip);
         if (generation !== attempt || expires <= Date.now()) throw new Error('Connexion annulée.');
         return command(profile, configuration, expires);
       } finally {

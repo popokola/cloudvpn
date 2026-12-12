@@ -2,15 +2,28 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {PassThrough} from 'node:stream';
 import {EventEmitter, once} from 'node:events';
+import {CloudVPNAPI} from './api.mjs';
 import {windowsTunnel} from './windows-tunnel.mjs';
+
+const configuration = `[Interface]
+PrivateKey = ${'A'.repeat(43)}=
+Address = 10.77.0.2/32, fd77::2/128
+DNS = 1.1.1.1
+
+[Peer]
+PublicKey = ${'B'.repeat(43)}=
+Endpoint = 192.0.2.1:51820
+AllowedIPs = 0.0.0.0/0, ::/0
+PersistentKeepalive = 25
+`;
 
 function fixture() {
   const relay = Object.assign(new EventEmitter(), {stdin: new PassThrough(), stdout: new PassThrough()});
   const api = {
     sessions: async () => ['a', 'b'].map(name => ({
-      name, destination: name.toUpperCase(), expires: new Date(Date.now() + 60000).toISOString(), profile: true
+      name, ip: '192.0.2.1', destination: name.toUpperCase(), expires: new Date(Date.now() + 60000).toISOString(), profile: true
     })),
-    profile: async name => 'secret-' + name
+    profile: async () => configuration
   };
   let launches = 0;
   const vpn = windowsTunnel(api, () => { launches++; return relay; });
@@ -22,7 +35,7 @@ test('switches on one relay and waits for handshake and stop confirmation', asyn
   for (const name of ['a', 'b']) {
     const data = once(relay.stdin, 'data');
     const connecting = vpn.connect(name);
-    assert.equal(JSON.parse((await data)[0]).configuration, 'secret-' + name);
+    assert.equal(JSON.parse((await data)[0]).configuration, configuration);
     reply('connecting');
     assert.equal(vpn.status().status, 'connecting');
     await assert.rejects(vpn.connect('b'), /déjà/);
@@ -52,4 +65,60 @@ test('failed relay never reports success', async () => {
   relay.emit('close');
   await assert.rejects(connecting, /inaccessible/);
   assert.equal(vpn.status().status, 'unknown');
+});
+
+test('never starts WireGuard with an empty, mismatched or unavailable profile', async () => {
+  const {vpn, api, launches} = fixture();
+  for (const body of ['', '404 page not found', configuration.replace('192.0.2.1', '192.0.2.2'), configuration + 'PostUp = x']) {
+    api.profile = async () => body;
+    await assert.rejects(vpn.connect('a'), /profil reçu/);
+  }
+  api.profile = async () => { throw new Error('HTTP 404'); };
+  await assert.rejects(vpn.connect('a'), /404/);
+  assert.equal(launches(), 0);
+});
+
+test('restores a rotated session and authenticates both profile routes', async t => {
+  let saved;
+  const vault = {
+    save: (_, session) => { saved = structuredClone(session); },
+    load: () => structuredClone(saved),
+    clear: () => { saved = null; }
+  };
+  const pair = key => Response.json({email: 'tester@example.org'}, {headers: {
+    'Set-Cookie': '__Host-cloudvpn=' + key + '; Secure',
+    'X-CloudVPN-Refresh': key.repeat(64)
+  }});
+  let refreshes = 0;
+  let qrStatus = 200;
+  t.mock.method(globalThis, 'fetch', async (url, {headers}) => {
+    const path = new URL(url).pathname;
+    if (path === '/api/login') return pair('a');
+    if (path === '/api/refresh') {
+      assert.equal(headers.Authorization, 'Bearer ' + 'a'.repeat(64));
+      refreshes++;
+      return pair('b');
+    }
+    if (path === '/api/desktop/logout') {
+      assert.equal(headers.Authorization, 'Bearer ' + 'b'.repeat(64));
+      return new Response(null, {status: 204});
+    }
+    if (headers.Cookie === '__Host-cloudvpn=a') return new Response('', {status: 401});
+    assert.equal(headers.Cookie, '__Host-cloudvpn=b');
+    if (path === '/api/me') return Response.json({email: 'tester@example.org'});
+    if (path === '/api/sessions/cvpn-test/config') return new Response('', {status: 404});
+    assert.equal(path, '/api/sessions/cvpn-test/qr');
+    return new Response('png', {status: qrStatus, headers: {'Content-Type': 'image/png'}});
+  });
+  const create = () => new CloudVPNAPI('https://example.org', vault);
+  await create().login('tester@example.org', 'fake');
+  assert.equal((await create().restore()).email, 'tester@example.org');
+  const api = create();
+  await api.restore();
+  assert.equal(refreshes, 1);
+  assert.equal(await api.profile('cvpn-test', png => png.toString() === 'png' && configuration), configuration);
+  qrStatus = 404;
+  await assert.rejects(api.profile('cvpn-test', () => configuration), /QR HTTP 404/);
+  await api.logout();
+  assert.equal(saved, null);
 });

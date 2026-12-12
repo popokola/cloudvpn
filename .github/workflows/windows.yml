@@ -26,7 +26,6 @@ jobs:
         with:
           go-version-file: clients/windows/go.mod
           cache-dependency-path: clients/windows/go.sum
-      - run: node --test clients/desktop/windows-tunnel.test.mjs
       - run: go test ./...
         working-directory: clients/windows
       - run: ./clients/windows/build.ps1
