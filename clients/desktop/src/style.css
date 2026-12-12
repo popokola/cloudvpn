@@ -49,7 +49,7 @@ button.primary:hover:not(:disabled) {
 }
 
 .centered {
-  min-height: calc(100vh - var(--titlebar-height));
+  min-height: calc(var(--window-height, 100vh) - var(--titlebar-height));
   display: grid;
   place-items: center;
   padding: 24px;
@@ -103,7 +103,7 @@ button.primary:hover:not(:disabled) {
 .workspace {
   display: grid;
   grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
-  height: calc(100vh - var(--titlebar-height));
+  height: calc(var(--window-height, 100vh) - var(--titlebar-height));
   background: var(--workspace);
 }
 
