@@ -20,7 +20,7 @@ try {
   Check-Exit
   node node_modules/electron/cli.js ../windows/desktop-smoke.cjs "--user-data-dir=$testData"
   Check-Exit
-  node ./node_modules/@electron/packager/bin/electron-packager.mjs . CloudVPN --platform=win32 --arch=x64 --app-version=0.1.1 --icon=release/CloudVPN.ico --out=release --overwrite --asar --ignore=^/release
+  node ./node_modules/@electron/packager/bin/electron-packager.mjs . CloudVPN --platform=win32 --arch=x64 --app-version=0.1.2 --icon=release/CloudVPN.ico --out=release --overwrite --asar --ignore=^/release
   Check-Exit
   node ../windows/icon.mjs --verify
   Check-Exit

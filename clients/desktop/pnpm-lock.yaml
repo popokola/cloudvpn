@@ -17,6 +17,9 @@ importers:
       react-dom:
         specifier: 19.2.3
         version: 19.2.3(react@19.2.3)
+      undici:
+        specifier: 7.30.5
+        version: 7.30.5
     devDependencies:
       '@electron/packager':
         specifier: 20.3.1
@@ -1103,8 +1106,7 @@ snapshots:
 
   undici-types@7.24.6: {}
 
-  undici@7.30.5:
-    optional: true
+  undici@7.30.5: {}
 
   vite@7.3.1(@types/node@24.19.4):
     dependencies:

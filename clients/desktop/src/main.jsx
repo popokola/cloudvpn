@@ -213,7 +213,8 @@ function Dashboard({account, rememberError, onLogout}) {
     requestPending.current = true;
     setRefreshing(true);
     try {
-      const {profiles, expired} = await client.sessions();
+      const {profiles, expired, changing} = await client.sessions();
+      if (changing) return;
       if (expired) {
         onLogout('Ta session a expiré. Reconnecte-toi.');
         return;
@@ -260,6 +261,7 @@ function Dashboard({account, rememberError, onLogout}) {
   }
 
   const selected = sessions?.find(session => session.name === selectedName);
+  const keepProfiles = client.tunnel && sessions?.length > 0;
   const initial = account.email.charAt(0).toUpperCase();
   return <div className="workspace">
     <aside className="workspace-sidebar">
@@ -281,11 +283,14 @@ function Dashboard({account, rememberError, onLogout}) {
           <span aria-hidden="true">↻</span>
         </button>
       </header>
-      <ConnectionStatus selected={sessionsError ? null : selected}/>
+      <ConnectionStatus selected={sessionsError && !keepProfiles ? null : selected}/>
       {rememberError && <p className="error" role="status">{rememberError}</p>}
       <section className="profiles" aria-labelledby="profiles-heading">
         <h2 id="profiles-heading">Profils VPN</h2>
-        {!sessionsError && sessions?.length > 0
+        {keepProfiles && sessionsError && <p className="error" role="status">
+          {sessionsError} Dernière liste connue. Nouvelle tentative automatique.
+        </p>}
+        {(keepProfiles || !sessionsError) && sessions?.length > 0
           ? <VPNChoices sessions={sessions} selectedName={selectedName} onSelect={setSelectedName}/>
           : <ProfileState sessions={sessions} sessionsError={sessionsError} refreshing={refreshing}
             onRefresh={refresh} onOpenDashboard={account.admin === true ? openDashboard : undefined}/>}

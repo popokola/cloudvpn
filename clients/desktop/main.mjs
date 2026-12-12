@@ -12,10 +12,11 @@ const splashPage = join(directory, 'dist', 'splash.html');
 const pageURL = pathToFileURL(page).href;
 const windows = process.platform === 'win32';
 const animated = windows || process.platform === 'darwin';
+const network = windows ? new (await import('./windows-network.mjs')).WindowsNetwork() : null;
 const api = new CloudVPNAPI(process.env.CLOUDVPN_API_ORIGIN,
-  windows || (process.platform === 'darwin' && app.isPackaged) ? rememberedSession : undefined);
+  windows || (process.platform === 'darwin' && app.isPackaged) ? rememberedSession : undefined, network);
 const vpn = windows
-  ? (await import('./windows-tunnel.mjs')).windowsTunnel(api)
+  ? (await import('./windows-tunnel.mjs')).windowsTunnel(api, undefined, active => network.changeRoute(active))
   : null;
 const loginSize = {width: 500, height: 400};
 const workspaceSize = {width: 1120, height: 750};
@@ -253,7 +254,7 @@ if (!app.requestSingleInstanceLock()) {
   }
   handle('cloudvpn:sessions', async event => {
     try {
-      return {profiles: await api.sessions()};
+      return vpn ? await vpn.pollProfiles() : {profiles: await api.sessions()};
     } catch (error) {
       if (error.status === 401) {
         vpn?.dispose();

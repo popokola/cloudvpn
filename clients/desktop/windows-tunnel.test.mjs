@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {PassThrough} from 'node:stream';
 import {EventEmitter, once} from 'node:events';
+import {WindowsNetwork} from './windows-network.mjs';
 import {CloudVPNAPI} from './api.mjs';
 import {windowsTunnel} from './windows-tunnel.mjs';
 
@@ -17,7 +18,7 @@ AllowedIPs = 0.0.0.0/0, ::/0
 PersistentKeepalive = 25
 `;
 
-function fixture() {
+function fixture(changeRoute) {
   const relay = Object.assign(new EventEmitter(), {stdin: new PassThrough(), stdout: new PassThrough()});
   const api = {
     sessions: async () => ['a', 'b'].map(name => ({
@@ -26,7 +27,7 @@ function fixture() {
     profile: async () => configuration
   };
   let launches = 0;
-  const vpn = windowsTunnel(api, () => { launches++; return relay; });
+  const vpn = windowsTunnel(api, () => { launches++; return relay; }, changeRoute);
   return {api, vpn, relay, launches: () => launches, reply: status => relay.stdout.write(JSON.stringify({status}) + '\n')};
 }
 
@@ -110,7 +111,7 @@ test('restores a rotated session and authenticates both profile routes', async t
     assert.equal(path, '/api/sessions/cvpn-test/qr');
     return new Response('png', {status: qrStatus, headers: {'Content-Type': 'image/png'}});
   });
-  const create = () => new CloudVPNAPI('https://example.org', vault);
+  const create = () => new CloudVPNAPI('https://example.org', vault, new WindowsNetwork());
   await create().login('tester@example.org', 'fake');
   assert.equal((await create().restore()).email, 'tester@example.org');
   const api = create();
@@ -121,4 +122,50 @@ test('restores a rotated session and authenticates both profile routes', async t
   await assert.rejects(api.profile('cvpn-test', () => configuration), /QR HTTP 404/);
   await api.logout();
   assert.equal(saved, null);
+});
+
+test('ignores a stale poll, pauses during handshake and changes routes on switch and stop', async () => {
+  const routes = [];
+  const {vpn, relay, reply, api} = fixture(active => routes.push(active));
+  const sessions = api.sessions;
+  let rejectOld;
+  api.sessions = () => new Promise((_, reject) => { rejectOld = reject; });
+  const old = vpn.pollProfiles();
+  api.sessions = sessions;
+  for (const name of ['a', 'b']) {
+    const written = once(relay.stdin, 'data');
+    const connect = vpn.connect(name);
+    assert.deepEqual(await vpn.pollProfiles(), {changing: true});
+    await written;
+    assert.deepEqual(await vpn.pollProfiles(), {changing: true});
+    reply('connected');
+    await connect;
+  }
+  rejectOld(new Error('fetch failed'));
+  assert.deepEqual(await old, {changing: true});
+  assert.equal((await vpn.pollProfiles()).profiles.length, 2);
+  const stop = vpn.disconnect();
+  reply('disconnected');
+  await stop;
+  assert.deepEqual(routes, [true, true, false]);
+});
+
+test('retries a reset GET on the new network and never repeats a refresh POST', async t => {
+  const network = new WindowsNetwork();
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (_, {dispatcher, method}) => {
+    calls.push(dispatcher);
+    if (method === 'POST' || calls.length === 2) {
+      throw new TypeError('fetch failed', {cause: {code: 'ECONNRESET'}});
+    }
+    return Response.json([]);
+  });
+  const options = {method: 'GET', signal: AbortSignal.timeout(3000)};
+  const url = 'https://example.org/api/sessions';
+  await network.fetch(url, options);
+  network.changeRoute(true);
+  assert.deepEqual(await (await network.fetch(url, options)).json(), []);
+  assert.notEqual(calls[0], calls[1]);
+  await assert.rejects(network.fetch(url, {...options, method: 'POST'}), /via le VPN.*ECONNRESET/);
+  assert.equal(calls.length, 4);
 });

@@ -6,13 +6,18 @@ import {join} from 'node:path';
 export function windowsTunnel(api, launch = () => spawn(
   join(process.resourcesPath, 'vpn', 'CloudVPNService.exe'), ['client'],
   {windowsHide: true, stdio: ['pipe', 'pipe', 'ignore']}
-)) {
+), changeRoute = () => {}) {
+  let routeVersion = 0;
   let relay, pending, timer, generation = 0;
   let state = {status: 'disconnected'};
   const unavailable = 'Service VPN inaccessible. Vérifie l’installation de CloudVPN et l’état du réseau Windows.';
 
   function finish(next, error) {
     clearTimeout(timer);
+    if (pending || state.status === 'connected') {
+      routeVersion++;
+      changeRoute(next.status === 'connected');
+    }
     state = next;
     if (error) pending?.reject(new Error(error));
     else pending?.resolve(state);
@@ -51,6 +56,7 @@ export function windowsTunnel(api, launch = () => spawn(
 
   function command(profile, configuration, expires) {
     const previous = state;
+    routeVersion++;
     if (!relay) startRelay();
     state = {status: profile ? 'connecting' : 'disconnecting', destination: profile?.destination};
     return new Promise((resolve, reject) => {
@@ -63,6 +69,17 @@ export function windowsTunnel(api, launch = () => spawn(
   let preparing = false;
   return {
     status: () => state,
+    async pollProfiles() {
+      if (preparing || pending) return {changing: true};
+      const version = routeVersion;
+      try {
+        const profiles = await api.sessions();
+        return version === routeVersion ? {profiles} : {changing: true};
+      } catch (error) {
+        if (error.status !== 401 && (version !== routeVersion || pending)) return {changing: true};
+        throw error;
+      }
+    },
     async connect(name) {
       if (preparing || pending) throw new Error('Une connexion est déjà en cours.');
       preparing = true;

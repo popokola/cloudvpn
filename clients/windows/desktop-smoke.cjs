@@ -11,6 +11,8 @@ const save = process.argv.includes('--save-test-session');
 const account = {email: 'tester@example.org'};
 const session = {cookie: '__Host-cloudvpn=abc', refresh: 'a'.repeat(64)};
 let renewed = false;
+let simulateReset = false;
+let recovered = false;
 globalThis.fetch = async (url, {headers}) => {
   assert.equal(new URL(url).origin, origin);
   console.log('Mock API', new URL(url).pathname);
@@ -26,7 +28,16 @@ globalThis.fetch = async (url, {headers}) => {
         'Set-Cookie': '__Host-cloudvpn=def; Secure', 'X-CloudVPN-Refresh': 'b'.repeat(64)
       }});
     case '/api/sessions':
-      return Response.json([]);
+      if (simulateReset) {
+        simulateReset = false;
+        throw new TypeError('fetch failed', {cause: {code: 'ECONNRESET'}});
+      }
+      return Response.json([{name: 'cvpn-test', destination: 'Paris', profile: 'test.conf', ip: '192.0.2.1',
+        expires: new Date(Date.now() + 60000).toISOString()}]);
+    case '/api/sessions/cvpn-test/config':
+      recovered = true;
+      // End before the privileged relay. This runner has no live VPN account.
+      return new Response('Profil de test indisponible.', {status: 409, headers: {'Content-Type': 'text/plain'}});
     default:
       throw new Error('Unexpected request');
   }
@@ -55,7 +66,15 @@ async function run() {
     }
     if (!win || !renewed || win.getOpacity() < 0.99) continue;
     if (!(await win.webContents.executeJavaScript("!!document.querySelector('.workspace .connection-status')"))) continue;
+    if (!(await win.webContents.executeJavaScript("!!document.querySelector('.vpn input')"))) continue;
     assert.equal(Menu.getApplicationMenu(), null);
+    simulateReset = true;
+    await win.webContents.executeJavaScript("document.querySelector('.vpn input').click()");
+    await delay(100);
+    await win.webContents.executeJavaScript("document.querySelector('.vpn-actions button.primary').click()");
+    for (let j = 0; j < 40 && !recovered; j++) await delay(100);
+    assert.ok(recovered, 'Profile request did not recover after the network reset');
+    assert.ok(await win.webContents.executeJavaScript("!!document.querySelector('.vpn input:checked')"));
     assert.equal((await rememberedSession.load(origin)).refresh, 'b'.repeat(64));
     rememberedSession.clear();
     assert.equal(await rememberedSession.load(origin), null);

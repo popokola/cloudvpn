@@ -7,10 +7,12 @@ const refreshToken = /^[0-9a-f]{64}$/;
 export class CloudVPNAPI {
   #origin;
   #savedSession;
+  #network;
   #session = null;
   #renewing = null;
 
-  constructor(origin = defaultOrigin, savedSession) {
+  constructor(origin = defaultOrigin, savedSession, network) {
+    this.#network = network;
     const url = new URL(origin);
     if (url.protocol !== 'https:' || url.origin !== origin) {
       throw new Error('L’API CloudVPN doit utiliser une origine HTTPS.');
@@ -21,13 +23,15 @@ export class CloudVPNAPI {
 
   async #request(path, {method = 'GET', body, timeout = 15000, headers = {}} = {}) {
     if (body !== undefined) headers['Content-Type'] = 'application/json';
-    const response = await fetch(this.#origin + '/api' + path, {
+    const url = this.#origin + '/api' + path;
+    const options = {
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
       redirect: 'error',
       signal: AbortSignal.timeout(timeout)
-    });
+    };
+    const response = await (this.#network ?? globalThis).fetch(url, options);
     if (!response.ok) {
       const type = response.headers.get('content-type') || '';
       const message = type.startsWith('text/plain') ? (await response.text()).trim() : '';
