@@ -12,6 +12,9 @@ const splashPage = join(directory, 'dist', 'splash.html');
 const pageURL = pathToFileURL(page).href;
 const api = new CloudVPNAPI(process.env.CLOUDVPN_API_ORIGIN,
   process.platform === 'darwin' && app.isPackaged ? rememberedSession : undefined);
+const vpn = process.platform === 'win32'
+  ? (await import('./windows-tunnel.mjs')).windowsTunnel(api)
+  : null;
 const loginSize = {width: 500, height: 400};
 const workspaceSize = {width: 1120, height: 750};
 
@@ -230,11 +233,18 @@ if (!app.requestSingleInstanceLock()) {
     saveTheme(theme);
     nativeTheme.themeSource = theme;
   });
+  if (vpn) {
+    handle('cloudvpn:tunnel', () => vpn.status());
+    handle('cloudvpn:connect', (_, name) => vpn.connect(name));
+    handle('cloudvpn:disconnect', () => vpn.disconnect());
+    app.on('before-quit', () => vpn.dispose());
+  }
   handle('cloudvpn:sessions', async event => {
     try {
       return {profiles: await api.sessions()};
     } catch (error) {
       if (error.status === 401) {
+        vpn?.dispose();
         resizeWindow(event, loginSize);
         return {expired: true};
       }
@@ -242,6 +252,7 @@ if (!app.requestSingleInstanceLock()) {
     }
   });
   handle('cloudvpn:logout', async event => {
+    if (vpn) await vpn.disconnect();
     await api.logout();
     resizeWindow(event, loginSize);
   });

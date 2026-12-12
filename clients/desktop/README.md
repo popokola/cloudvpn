@@ -44,3 +44,15 @@ bash clients/apple/build-native.sh
 ```
 
 Les gestionnaires Electron du tunnel sont conservés en commentaire dans `main.mjs`.
+
+## Windows x64
+
+Le workflow CloudVPN Windows génère un installateur de test non signé dans les artefacts GitHub Actions. Il ne crée aucune release. Pour le construire localement sous Windows x64 avec Node 24, Go 1.25, PowerShell 7 et Inno Setup 6, lancer depuis la racine du dépôt :
+
+```powershell
+pwsh -File clients/windows/build.ps1
+```
+
+Lancer `clients/desktop/release/CloudVPN-Setup-x64.exe` avec les droits administrateur. Le paquet contient WireGuardNT et installe CloudVPNControl ainsi qu’un unique service de tunnel WireGuardTunnel$CloudVPN. Electron reste sans élévation. Les commandes sont réservées à la session console locale. Le profil temporaire est chiffré par Windows sous le compte du service. Fermer l’app coupe le tunnel. La session du compte Windows reste en mémoire uniquement.
+
+Pour tester, choisir un VPS, cliquer sur Connecter puis vérifier l’adresse de sortie et les DNS. Choisir ensuite un deuxième VPS et confirmer la bascule. Le tunnel précédent est arrêté avant le démarrage du suivant. Du trafic peut sortir hors VPN pendant cette transition ou après un échec. Vérifier également l’expiration, la fermeture, la déconnexion et le retour aux routes normales. Le test automatisé de l’installateur n’utilise aucun vrai profil.

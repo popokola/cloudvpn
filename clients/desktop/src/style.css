@@ -358,3 +358,4 @@ button.primary:hover:not(:disabled) {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+.vpn-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-inline-start: auto }
