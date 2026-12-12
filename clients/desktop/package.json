@@ -8,7 +8,7 @@
   "scripts": {
     "build": "vite build",
     "start": "vite build && electron .",
-    "package:mac": "bash ../apple/build-native.sh && vite build && electron-packager . CloudVPN --platform=darwin --arch=arm64 --out=release --overwrite --extra-resource=../apple/build/Build/Products/Release/CloudVPNTunnel.app"
+    "package:mac": "vite build && node package-mac.mjs"
   },
   "dependencies": {
     "react": "19.2.3",

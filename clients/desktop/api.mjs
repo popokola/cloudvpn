@@ -1,37 +1,41 @@
 const defaultOrigin = 'https://apicloudvpn.c6x.dev';
 const sessionName = /^cvpn-[a-z0-9-]{1,58}$/;
+const sessionCookie = /^__Host-cloudvpn=[0-9a-f]+$/;
+
+const refreshToken = /^[0-9a-f]{64}$/;
 
 export class CloudVPNAPI {
   #origin;
-  #cookie = '';
+  #savedSession;
+  #session = null;
+  #renewing = null;
 
-  constructor(origin = defaultOrigin) {
+  constructor(origin = defaultOrigin, savedSession) {
     const url = new URL(origin);
     if (url.protocol !== 'https:' || url.origin !== origin) {
       throw new Error('L’API CloudVPN doit utiliser une origine HTTPS.');
     }
     this.#origin = url.origin;
+    this.#savedSession = savedSession;
   }
 
-  async #request(path, {method = 'GET', body} = {}) {
-    const headers = {};
+  async #request(path, {method = 'GET', body, timeout = 15000, headers = {}} = {}) {
     if (body !== undefined) headers['Content-Type'] = 'application/json';
-    if (this.#cookie) headers.Cookie = this.#cookie;
-
     const response = await fetch(this.#origin + '/api' + path, {
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
       redirect: 'error',
-      signal: AbortSignal.timeout(15000)
+      signal: AbortSignal.timeout(timeout)
     });
-    if (response.status === 401) this.#cookie = '';
     if (!response.ok) {
       const type = response.headers.get('content-type') || '';
       const message = type.startsWith('text/plain') ? (await response.text()).trim() : '';
-      throw new Error(response.status === 401 && path !== '/login'
+      const error = new Error(response.status === 401 && path !== '/login'
         ? 'Ta connexion a expiré.'
         : message || `L’API CloudVPN a répondu HTTP ${response.status}.`);
+      error.status = response.status;
+      throw error;
     }
     return response;
   }
@@ -40,24 +44,100 @@ export class CloudVPNAPI {
     if (typeof email !== 'string' || typeof password !== 'string' || email.length > 254 || password.length > 256) {
       throw new Error('Identifiants invalides.');
     }
-    const response = await this.#request('/login', {method: 'POST', body: {email, password}});
+    const response = await this.#request('/login', {
+      method: 'POST', body: {email, password}, headers: {'X-CloudVPN-Client': 'desktop'}
+    });
+    return this.#accept(response);
+  }
+
+  async #accept(response, previous = null) {
     const cookie = response.headers.getSetCookie().map(value => value.split(';', 1)[0])
-      .find(value => /^__Host-cloudvpn=[0-9a-f]+$/.test(value));
+      .find(value => sessionCookie.test(value));
     if (!cookie) throw new Error('L’API n’a pas émis de session CloudVPN.');
+    const refresh = response.headers.get('X-CloudVPN-Refresh');
+    if ((previous || refresh !== null) && !refreshToken.test(refresh)) {
+      throw new Error('Jeton de renouvellement invalide.');
+    }
     const account = await response.json();
-    this.#cookie = cookie;
-    return account;
+    if (previous && this.#session !== previous) throw new Error('Session remplacée.');
+    const session = Object.assign(previous ?? {}, {cookie, refresh});
+    this.#session = session;
+    let rememberError = '';
+    try {
+      if (!previous) this.#savedSession?.clear();
+      await this.#savedSession?.save(this.#origin, session, () => this.#session === session);
+    } catch (error) {
+      console.error('Impossible de mettre à jour la session enregistrée.', error);
+      rememberError = 'Impossible de mémoriser la session sur ce Mac.';
+    }
+    return {account, rememberError};
+  }
+
+  async #renew(session) {
+    const response = await this.#request('/refresh', {
+      method: 'POST', headers: {Authorization: 'Bearer ' + session.refresh}
+    });
+    await this.#accept(response, session);
+  }
+
+  async #get(path, timeout) {
+    const session = this.#session;
+    if (!session) throw Object.assign(new Error('Ta connexion a expiré.'), {status: 401});
+    const get = cookie => this.#request(path, {timeout, headers: {Cookie: cookie}});
+    const cookie = session.cookie;
+    try {
+      try {
+        return await get(cookie);
+      } catch (error) {
+        if (error.status !== 401 || !session.refresh || this.#session !== session) throw error;
+      }
+      // A late 401 may belong to a cookie that another request already rotated.
+      if (session.cookie === cookie) {
+        this.#renewing ??= this.#renew(session).finally(() => { this.#renewing = null; });
+        await this.#renewing;
+      }
+      if (this.#session !== session) throw new Error('Session remplacée.');
+      return await get(session.cookie);
+    } catch (error) {
+      if (error.status === 401 && this.#session === session) {
+        this.#session = null;
+        this.#savedSession?.clear();
+      }
+      throw error;
+    }
+  }
+
+  async me(timeout) {
+    if (!this.#session) return null;
+    return (await this.#get('/me', timeout)).json();
+  }
+
+  async restore() {
+    if (!this.#session) {
+      const saved = await this.#savedSession?.load(this.#origin);
+      // Older versions sealed only the access cookie.
+      const session = typeof saved === 'string' ? {cookie: saved} : saved;
+      if (!sessionCookie.test(session?.cookie)) return null;
+      if (session.refresh != null && !refreshToken.test(session.refresh)) return null;
+      this.#session = session;
+    }
+    try {
+      return await this.me(5000);
+    } catch (error) {
+      if (error.status === 401) return null;
+      throw error;
+    }
   }
 
   async sessions() {
-    return (await this.#request('/sessions')).json();
+    return (await this.#get('/sessions?shared=1')).json();
   }
 
   async profile(name) {
     if (typeof name !== 'string' || !sessionName.test(name)) {
       throw new Error('Session CloudVPN invalide.');
     }
-    const response = await this.#request('/sessions/' + name + '/config');
+    const response = await this.#get('/sessions/' + name + '/config');
     if (response.headers.get('content-type') !== 'application/octet-stream') {
       throw new Error('Profil WireGuard invalide.');
     }
@@ -65,10 +145,22 @@ export class CloudVPNAPI {
   }
 
   async logout() {
+    // Revoke the latest pair even if rotation was already in flight.
+    await this.#renewing?.catch(() => {});
+    const session = this.#session;
+    this.#session = null;
+    this.#savedSession?.clear();
+    if (!session) return;
     try {
-      if (this.#cookie) await this.#request('/logout', {method: 'POST'});
-    } finally {
-      this.#cookie = '';
+      if (session.refresh) {
+        await this.#request('/desktop/logout', {
+          method: 'POST', headers: {Authorization: 'Bearer ' + session.refresh}
+        });
+      } else {
+        await this.#request('/logout', {method: 'POST', headers: {Cookie: session.cookie}});
+      }
+    } catch (error) {
+      if (error.status !== 401) console.error('Impossible de révoquer la session côté serveur.', error);
     }
   }
 }

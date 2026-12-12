@@ -132,7 +132,7 @@ func TestTursoMigrationAndLogin(t *testing.T) {
 	if err := a.loadLocal(); err != nil {
 		t.Fatal(err)
 	}
-	login := dashboardRequest(a, "", "POST", "/api/login", `{"email":"admin@example.net","password":"long-test-password"}`)
+	login := dashboardRequest(a, "", "POST", "/api/login?client=web", `{"email":"admin@example.net","password":"long-test-password"}`)
 	if login.Code != http.StatusOK {
 		t.Fatalf("connexion après migration : %d %s", login.Code, login.Body)
 	}
@@ -161,6 +161,10 @@ func TestTursoMigrationAndLogin(t *testing.T) {
 	}
 	if _, exists := loginSessions[cookie]; exists {
 		t.Fatal("le cookie brut a été stocké")
+	}
+	pair := loginSessions[refreshPrefix+loginKey(cookie)]
+	if pair.deviceID == "" || pair.client != "Navigateur web" {
+		t.Fatal("métadonnées de connexion perdues")
 	}
 	a.db, a.login, a.turso = db, loginSessions, restart
 	if r := dashboardRequest(a, cookie, "POST", "/api/logout", ""); r.Code != http.StatusNoContent {

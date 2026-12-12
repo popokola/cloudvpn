@@ -1,10 +1,10 @@
 # CloudVPN Desktop
 
-Le client Electron utilise l’API `https://apicloudvpn.c6x.dev`. Il affiche les sessions VPN du compte et, sur macOS avec le module signé, démarre et arrête le tunnel de la session choisie. Crée d’abord un VPS depuis le dashboard web pour avoir une session à connecter.
+Le client Electron utilise l’API `https://apicloudvpn.c6x.dev`. Après l’écran de démarrage, connecte-toi à ton compte pour choisir un VPN parmi tes profils prêts, individuels ou partagés. Si aucun profil n’est prêt, l’app affiche « Aucun VPN disponible ». Les profils se préparent depuis le tableau de bord web.
 
 ## Démarrer l’interface
 
-Depuis la racine du dépôt, avec Node.js 22.12 ou plus récent.
+Depuis la racine du dépôt, avec Node.js 22.12 ou plus récent et pnpm.
 
 ```sh
 cd clients/desktop
@@ -12,41 +12,35 @@ pnpm install
 pnpm start
 ```
 
-Le mot de passe sert à la connexion, puis le processus Electron conserve le cookie en mémoire jusqu’à la déconnexion ou à la fermeture de l’app. Pour utiliser une autre API en développement, définis `CLOUDVPN_API_ORIGIN` avec une origine HTTPS sans barre finale.
+Dans l’application macOS assemblée, le couple de jetons est enregistré automatiquement dans un fichier chiffré. La clé de déchiffrement est protégée par Secure Enclave et son utilisation ne déclenche pas d’authentification locale. L’app vérifie la session auprès de l’API à la relance. Le jeton d’accès dure 15 minutes. À son expiration, l’app renouvelle les deux jetons automatiquement. Le jeton de renouvellement est à usage unique et expire après 30 jours sans renouvellement. La déconnexion efface les jetons locaux et demande leur révocation au serveur. Les anciennes sessions et les anciennes API conservent la limite de 12 heures jusqu’à une nouvelle connexion sur une API à jour. Le mot de passe sert uniquement à la connexion.
 
-## Compiler le module VPN sur un Mac Apple Silicon
+Dans **Compte → Apparence**, choisis le mode système, clair ou sombre. Le bouton d’ouverture du tableau de bord web est réservé aux admins. Pour utiliser une autre API en développement, définis `CLOUDVPN_API_ORIGIN` avec une origine HTTPS sans barre finale.
 
-Prérequis de développement : macOS 14 ou plus récent, Xcode, XcodeGen, Go et une équipe inscrite à l’Apple Developer Program avec la capacité Network Extensions. Une Personal Team gratuite ne peut pas provisionner cette extension. XcodeGen peut s’installer avec `brew install xcodegen`.
+## Compiler l’application macOS
 
-Depuis la racine du dépôt :
+Depuis `clients/desktop`, sur un Mac Apple Silicon avec Xcode ou les Command Line Tools.
+
+```sh
+pnpm run package:mac
+```
+
+L’application est générée dans `release/CloudVPN-darwin-arm64/CloudVPN.app`. Ce build destiné au développement local utilise une signature ad hoc et désactive le Hardened Runtime pour permettre à macOS de charger le framework Electron sans identifiant d’équipe Apple. La connexion au tunnel est suspendue.
+
+## Reprendre le développement du tunnel macOS
+
+Les sources de l’extension restent dans `clients/apple/`. Pour compiler ce module séparément, utilise macOS 14 ou plus récent, Xcode, XcodeGen, Go et une équipe inscrite à l’Apple Developer Program avec la capacité Network Extensions.
+
+Depuis la racine du dépôt.
 
 ```sh
 bash clients/apple/prepare.sh
 open clients/apple/CloudVPNTunnel.xcodeproj
 ```
 
-Dans **Signing & Capabilities** de Xcode, sélectionne la même équipe pour `CloudVPNTunnel` et `PacketTunnel`. Utilise les identifiants de bundle de ton équipe si les identifiants `dev.c6x.cloudvpn.tunnelhost` et `dev.c6x.cloudvpn.tunnelhost.packet-tunnel` ne sont pas disponibles. Dans ce cas, reporte également l’identifiant de l’extension dans `providerID` de `clients/apple/Host/CloudVPNTunnel.swift`.
-
-Si l’identité `Apple Development` manque, ajoute ton compte dans **Xcode → Settings → Accounts**, puis crée ou récupère le certificat via **Manage Certificates…**. Active **Automatically manage signing** sur les deux cibles.
-
-Tu peux aussi passer l’identifiant Apple de l’équipe pour les deux cibles via `CLOUDVPN_APPLE_TEAM`. Remplace `TON_TEAM_ID` et lance la commande suivante depuis `clients/desktop`.
-
-```sh
-CLOUDVPN_APPLE_TEAM=TON_TEAM_ID pnpm run package:mac
-```
+Dans **Signing & Capabilities** de Xcode, sélectionne la même équipe pour `CloudVPNTunnel` et `PacketTunnel`. Si tu changes les identifiants de bundle, reporte celui de l’extension dans `providerID` de `clients/apple/Host/CloudVPNTunnel.swift`. Tu peux aussi passer l’identifiant de l’équipe avec la variable `CLOUDVPN_APPLE_TEAM` lors de la compilation.
 
 ```sh
 bash clients/apple/build-native.sh
-pnpm --dir clients/desktop start
 ```
 
-Sélectionne un profil disponible dans **Sessions actives**, clique sur **Connecter**, puis autorise la configuration VPN si macOS le demande. Le client transmet le profil à l’extension native en mémoire. Le tunnel se ferme à l’échéance de la session.
-
-Pour compiler le module signé et assembler un bundle de développement local, lance ces commandes depuis la racine du dépôt.
-
-```sh
-cd clients/desktop
-pnpm run package:mac
-```
-
-Le bundle est généré dans `release/`. La signature et la distribution publique de l’application complète nécessitent une configuration Apple adaptée au canal de distribution. L’interface Electron est commune. Les modules VPN Windows et Linux restent à intégrer.
+Les gestionnaires Electron du tunnel sont conservés en commentaire dans `main.mjs`.

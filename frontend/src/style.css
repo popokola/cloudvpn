@@ -242,6 +242,29 @@ fieldset { min-width: 0 }
 .create-submit { min-height: 44px; font-weight: 650 }
 .form-view { width: min(100%, 590px); margin-inline: auto }
 .form-panel .fields { margin: 0 }
+.security { margin-top: 16px; padding-inline: 16px; container-type: inline-size }
+.security header, .device-row { display: flex; align-items: center; gap: 10px }
+.security header { min-height: 42px; justify-content: space-between }
+.security h2 { font-size: .875rem; font-weight: 600; letter-spacing: -.01em }
+.security > p { padding-bottom: 10px }
+.device-row { padding-block: 9px; border-top: 1px solid var(--border) }
+.device-row > svg { flex: none; color: var(--muted-foreground); width: 18px; height: 18px }
+.device-row > div { flex: 1; min-width: 0; overflow-wrap: anywhere }
+.device-row strong { display: block; font-size: .8125rem; font-weight: 500; line-height: 1.4 }
+.device-row time { display: block; color: var(--muted-foreground); font-size: .75rem; line-height: 1.4 }
+.device-row .status-badge { padding: 2px 8px; font-size: .6875rem; white-space: nowrap }
+.security button { min-height: 30px; padding: 6px 8px; margin-right: -8px; gap: 6px; color: var(--muted-foreground); font-size: .75rem }
+.security .device-refresh:hover { color: var(--foreground) }
+.security .device-logout:hover { color: var(--destructive); background: var(--error-bg) }
+@media (prefers-reduced-motion: no-preference) {
+  .device-refresh[aria-busy="true"] svg { animation: spin 1s linear infinite }
+}
+@media (pointer: coarse) {
+  .security button { min-height: 44px; min-width: 44px }
+}
+@container (max-width: 360px) {
+  .device-logout span { display: none }
+}
 .provider-settings > .panel + .panel, .billing-view > .panel + .panel { margin-top: 16px }
 .session-card time[role="timer"] { font-variant-numeric: tabular-nums }
 .form-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px }

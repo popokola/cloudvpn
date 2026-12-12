@@ -22,6 +22,8 @@ CREATE TABLE IF NOT EXISTS cloudvpn_users (
 
 CREATE TABLE IF NOT EXISTS cloudvpn_login_sessions (
     token_hash TEXT PRIMARY KEY NOT NULL,
+    device_id TEXT NOT NULL DEFAULT '',
+    client TEXT NOT NULL DEFAULT '',
     user_id TEXT NOT NULL REFERENCES cloudvpn_users (id) ON DELETE CASCADE,
     expires_at TEXT NOT NULL
 );

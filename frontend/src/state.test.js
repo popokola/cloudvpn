@@ -33,3 +33,61 @@ test('le thème système suit les préférences et les modes fixes ont la priori
   assert.equal(resolveTheme('light', true), 'light');
   assert.equal(resolveTheme('dark', false), 'dark');
 });
+
+test('deux onglets et plusieurs requêtes partagent une seule rotation', async t => {
+  const first = await import('./state.js?first');
+  const second = await import('./state.js?second');
+  let fresh = false;
+  let rotations = 0;
+  let writes = 0;
+  let queue = Promise.resolve();
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', {configurable: true, value: {
+    locks: {request: (key, fn) => {
+      assert.equal(key, 'cloudvpn-session');
+      queue = queue.then(fn);
+      return queue;
+    }}
+  }});
+  t.after(() => original ? Object.defineProperty(globalThis, 'navigator', original) : delete globalThis.navigator);
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(options.credentials, 'include');
+    if (url === '/api/web/refresh') {
+      assert.equal(options.method, 'POST');
+      rotations++;
+      fresh = true;
+    }
+    if (!fresh) return new Response('', {status: 401, headers: {'X-CloudVPN-Renew': '1'}});
+    if (options.method === 'PATCH') {
+      assert.equal(options.body, '{"theme":"light"}');
+      writes++;
+    }
+    return Response.json({id: 'member'});
+  });
+  const result = await Promise.all([first.api('/me'), second.api('/sessions'), first.api('/me/preferences', {
+    method: 'PATCH', body: {theme: 'light'}
+  })]);
+  assert.equal(rotations, 1);
+  assert.equal(writes, 1);
+  assert.ok(result.every(item => item.id === 'member'));
+});
+
+test('pas de renouvellement sur identifiants refusés ou visite anonyme', async t => {
+  const {api} = await import('./state.js');
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async url => {
+    requests.push(url);
+    return new Response('Connexion requise.', {status: 401});
+  });
+  await assert.rejects(api('/login', {method: 'POST'}), {status: 401});
+  await assert.rejects(api('/me'), {status: 401});
+  assert.deepEqual(requests, ['/api/login?client=web', '/api/me']);
+});
+
+test('une panne de renouvellement reste réessayable', async t => {
+  const {api} = await import('./state.js');
+  t.mock.method(globalThis, 'fetch', async url => url === '/api/web/refresh'
+    ? new Response('Indisponible', {status: 503})
+    : new Response('', {status: 401, headers: {'X-CloudVPN-Renew': '1'}}));
+  await assert.rejects(api('/me'), {status: 503});
+});
