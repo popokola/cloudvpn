@@ -1,19 +1,19 @@
-import {app, BrowserWindow, ipcMain} from 'electron';
+import {app, BrowserWindow, ipcMain, nativeTheme, screen, shell} from 'electron';
 import {join} from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {CloudVPNAPI} from './api.mjs';
-import {makeTunnel} from './tunnel.mjs';
+import {loadTheme, rememberedSession, saveTheme} from './local-state.mjs';
+// import {makeTunnel} from './tunnel.mjs';
 
 const directory = fileURLToPath(new URL('.', import.meta.url));
 const page = join(directory, 'dist', 'index.html');
+const splashPage = join(directory, 'dist', 'splash.html');
 const pageURL = pathToFileURL(page).href;
-const api = new CloudVPNAPI(process.env.CLOUDVPN_API_ORIGIN);
-const tunnel = makeTunnel({
-  platform: process.platform,
-  resourcesPath: process.resourcesPath,
-  projectPath: directory,
-  packaged: app.isPackaged
-});
+const api = new CloudVPNAPI(process.env.CLOUDVPN_API_ORIGIN,
+  process.platform === 'darwin' && app.isPackaged ? rememberedSession : undefined);
+const loginSize = {width: 500, height: 400};
+const workspaceSize = {width: 1120, height: 750};
 
 function handle(channel, action) {
   ipcMain.handle(channel, async (event, ...args) => {
@@ -21,21 +21,24 @@ function handle(channel, action) {
       throw new Error('Origine non autorisée.');
     }
     try {
-      return {data: await action(...args)};
+      return {data: await action(event, ...args)};
     } catch (error) {
       return {error: error.message};
     }
   });
 }
 
-function createWindow() {
+function createWindow(workArea) {
   const window = new BrowserWindow({
     title: 'CloudVPN',
-    width: 900,
-    height: 680,
-    minWidth: 420,
-    minHeight: 440,
-    backgroundColor: '#f6f7fa',
+    width: Math.min(loginSize.width, workArea.width),
+    height: Math.min(loginSize.height, workArea.height),
+    center: true,
+    minWidth: 400,
+    minHeight: 365,
+    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#242426' : '#f5f5f7',
+    show: false,
     webPreferences: {
       preload: join(directory, 'preload.cjs'),
       nodeIntegration: false,
@@ -46,12 +49,143 @@ function createWindow() {
   window.webContents.setWindowOpenHandler(() => ({action: 'deny'}));
   window.webContents.on('will-navigate', event => event.preventDefault());
   window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-  window.loadFile(page);
+  return window;
+}
+
+function resizeWindow(event, size) {
+  if (event.sender.isDestroyed()) return;
+  const window = BrowserWindow.fromWebContents(event.sender);
+  if (!window || window.isFullScreen() || window.isMaximized()) return;
+
+  const bounds = window.getBounds();
+  const {workArea} = screen.getDisplayMatching(bounds);
+  const width = Math.min(size.width, workArea.width);
+  const height = Math.min(size.height, workArea.height);
+  if (width === bounds.width && height === bounds.height) return;
+
+  const x = Math.max(workArea.x, Math.min(
+    bounds.x + Math.round((bounds.width - width) / 2), workArea.x + workArea.width - width));
+  const y = Math.max(workArea.y, Math.min(
+    bounds.y + Math.round((bounds.height - height) / 2), workArea.y + workArea.height - height));
+  window.setBounds({x, y, width, height}, process.platform === 'darwin' && window.isVisible());
+}
+
+function createSplash() {
+  const splash = new BrowserWindow({
+    width: 200,
+    height: 200,
+    center: true,
+    show: false,
+    frame: false,
+    transparent: true,
+    hasShadow: false,
+    resizable: false,
+    focusable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    paintWhenInitiallyHidden: false
+  });
+  splash.setIgnoreMouseEvents(true);
+  splash.webContents.setWindowOpenHandler(() => ({action: 'deny'}));
+  splash.webContents.on('will-navigate', event => event.preventDefault());
+  return splash;
+}
+
+async function showSplash(splash) {
+  try {
+    await splash.loadFile(splashPage);
+    if (splash.isDestroyed()) return;
+    splash.showInactive();
+    await delay(770);
+  } catch (error) {
+    if (!splash.isDestroyed()) console.error('Impossible de charger le splash CloudVPN.', error);
+  }
+}
+
+function centerInWorkArea(window, workArea) {
+  const [width, height] = window.getSize();
+  window.setPosition(
+    workArea.x + Math.round((workArea.width - width) / 2),
+    workArea.y + Math.round((workArea.height - height) / 2)
+  );
+}
+
+async function openWindow(withSplash = false) {
+  const display = process.platform === 'darwin'
+    ? screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+    : screen.getPrimaryDisplay();
+  const window = createWindow(display.workArea);
+  const splash = withSplash ? createSplash() : null;
+  if (process.platform === 'darwin') {
+    centerInWorkArea(window, display.workArea);
+    if (splash) centerInWorkArea(splash, display.workArea);
+  }
+  const windowPainted = new Promise(resolve => {
+    window.once('ready-to-show', resolve);
+    window.once('closed', resolve);
+  });
+  try {
+    await Promise.all([window.loadFile(page), windowPainted, splash && showSplash(splash)]);
+  } catch (error) {
+    if (!window.isDestroyed()) {
+      console.error('Impossible de charger la fenêtre CloudVPN.', error);
+      window.destroy();
+    }
+  } finally {
+    if (splash && !splash.isDestroyed()) splash.destroy();
+  }
+  if (!window.isDestroyed()) {
+    window.webContents.send('cloudvpn:animate-window');
+    window.show();
+  }
 }
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
+  handle('cloudvpn:login', async (event, email, password) => {
+    const result = await api.login(email, password);
+    resizeWindow(event, workspaceSize);
+    return result;
+  });
+  handle('cloudvpn:restore', async event => {
+    const account = await api.restore();
+    if (account) resizeWindow(event, workspaceSize);
+    return account;
+  });
+  handle('cloudvpn:get-theme', () => nativeTheme.themeSource);
+  handle('cloudvpn:set-theme', (_event, theme) => {
+    saveTheme(theme);
+    nativeTheme.themeSource = theme;
+  });
+  handle('cloudvpn:sessions', async event => {
+    try {
+      return {profiles: await api.sessions()};
+    } catch (error) {
+      if (error.status === 401) {
+        resizeWindow(event, loginSize);
+        return {expired: true};
+      }
+      throw error;
+    }
+  });
+  handle('cloudvpn:logout', async event => {
+    await api.logout();
+    resizeWindow(event, loginSize);
+  });
+  handle('cloudvpn:open-dashboard', async () => {
+    const account = await api.me();
+    if (account?.admin !== true) throw new Error('Accès réservé à l’administration.');
+    await shell.openExternal('https://cloudvpn.c6x.dev/');
+  });
+
+  /* Intégration suspendue en attendant la signature de l’extension Network Extension.
+  const tunnel = makeTunnel({
+    platform: process.platform,
+    resourcesPath: process.resourcesPath,
+    projectPath: directory,
+    packaged: app.isPackaged
+  });
   let changingTunnel = false;
   async function changeTunnel(action) {
     if (changingTunnel) throw new Error('Le changement de connexion est déjà en cours.');
@@ -63,10 +197,8 @@ if (!app.requestSingleInstanceLock()) {
     }
   }
 
-  handle('cloudvpn:login', (email, password) => api.login(email, password));
-  handle('cloudvpn:sessions', () => api.sessions());
   handle('cloudvpn:tunnel', () => tunnel.status());
-  handle('cloudvpn:connect', name => changeTunnel(async () => {
+  handle('cloudvpn:connect', (_event, name) => changeTunnel(async () => {
     if (!(await tunnel.status()).available) throw new Error('Le module VPN macOS est indisponible.');
     const selected = (await api.sessions()).find(session => session.name === name && session.profile);
     const expires = Date.parse(selected?.expires) / 1000;
@@ -76,17 +208,26 @@ if (!app.requestSingleInstanceLock()) {
     return tunnel.connect(name, await api.profile(name), expires);
   }));
   handle('cloudvpn:disconnect', () => changeTunnel(() => tunnel.disconnect()));
+  // Remplacer le gestionnaire de déconnexion du client par celui-ci à la reprise.
   handle('cloudvpn:logout', () => changeTunnel(async () => {
     const state = await tunnel.status();
     if (state.available && state.status !== 'disconnected') await tunnel.disconnect();
     await api.logout();
   }));
+  */
 
-  app.whenReady().then(createWindow);
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  app.whenReady().then(() => {
+    try {
+      nativeTheme.themeSource = loadTheme();
+    } catch (error) {
+      console.error('Impossible de lire l’apparence de CloudVPN.', error);
+    }
+    return openWindow(true);
   });
-  app.on('second-instance', () => BrowserWindow.getAllWindows()[0]?.focus());
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) openWindow();
+  });
+  app.on('second-instance', () => BrowserWindow.getAllWindows().find(window => window.isFocusable() && window.isVisible())?.focus());
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit();
   });

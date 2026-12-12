@@ -191,6 +191,10 @@ func (a *dashboard) authenticated(admin bool, next signedInHandler) http.Handler
 	return func(w http.ResponseWriter, r *http.Request) {
 		user, ok := a.signedIn(r)
 		if !ok {
+			if _, err := r.Cookie(a.refreshCookieName()); err == nil {
+				w.Header().Set("X-CloudVPN-Renew", "1")
+				w.Header().Set("Access-Control-Expose-Headers", "X-CloudVPN-Renew")
+			}
 			http.Error(w, "Connexion requise.", http.StatusUnauthorized)
 			return
 		}
@@ -205,6 +209,11 @@ func (a *dashboard) authenticated(admin bool, next signedInHandler) http.Handler
 func (a *dashboard) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/login", a.signIn)
+	mux.HandleFunc("POST /api/web/refresh", a.refreshWeb)
+	mux.HandleFunc("GET /api/me/devices", a.authenticated(false, a.devices))
+	mux.HandleFunc("DELETE /api/me/devices/{id}", a.authenticated(false, a.revokeDevice))
+	mux.HandleFunc("POST /api/refresh", a.refreshDesktop)
+	mux.HandleFunc("POST /api/desktop/logout", a.logoutDesktop)
 	mux.HandleFunc("POST /api/logout", a.authenticated(false, a.signOut))
 	mux.HandleFunc("GET /api/me", a.authenticated(false, func(w http.ResponseWriter, r *http.Request, user account) {
 		reply(w, user.view())

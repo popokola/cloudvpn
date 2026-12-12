@@ -38,6 +38,7 @@ function SessionCard({session, location, macImport, reload, admin}) {
   const [notice, setNotice] = useState('');
   const [downloaded, setDownloaded] = useState(false);
   const [qr, setQR] = useState(false);
+  const access = useMutation();
   const [qrError, setQRError] = useState(false);
   const path = '/sessions/' + encodeURIComponent(session.name);
   const shared = session.shared;
@@ -128,22 +129,28 @@ function SessionCard({session, location, macImport, reload, admin}) {
       {shared?.my_slot && !admin && <Button variant="danger" disabled={membership.pending || session.busy}
         onClick={() => leave(shared.my_slot, shared.my_ref, 'Libérer ta place et désactiver ton profil VPN ?')}>Libérer ma place</Button>}
       {session.profile && <>
-        <Button asChild variant="primary"><a href={apiURL(path + '/config')} download={session.profile} onClick={() => {
+        <Button variant="primary" disabled={access.pending} onClick={() => access.run(async () => {
+          await api('/me');
+          const link = document.createElement('a');
+          link.href = apiURL(path + '/config');
+          link.download = session.profile;
+          link.click();
           setDownloaded(true);
           setNotice(macImport
             ? 'Une fois le profil téléchargé, clique sur « Importer dans WireGuard ».'
             : 'Ouvre WireGuard, choisis l’import depuis un fichier et sélectionne le profil .conf téléchargé.');
-        }}>Télécharger le profil</a></Button>
+        })}>Télécharger le profil</Button>
         {macImport && <Button disabled={!downloaded || session.busy || opening.pending} onClick={() => opening.run(async () => {
           const result = await api(path + '/open-mac', {method: 'POST'});
           setNotice(result.prepared
             ? 'Confirme l’import dans WireGuard, puis active le tunnel.'
             : 'Dans WireGuard, utilise ⌘O et sélectionne le profil téléchargé.');
         })}>{opening.pending ? 'Ouverture…' : 'Importer dans WireGuard'}</Button>}
-        <Button aria-expanded={qr} onClick={() => {
+        <Button aria-expanded={qr} disabled={access.pending} onClick={() => access.run(async () => {
+          if (!qr) await api('/me');
           setQRError(false);
           setQR(value => !value);
-        }}>{qr ? 'Masquer le QR privé' : 'Afficher le QR privé'}</Button>
+        })}>{qr ? 'Masquer le QR privé' : 'Afficher le QR privé'}</Button>
       </>}
       {(!shared || admin) && <Button variant={rejected ? 'outline' : 'danger'}
         disabled={session.busy || session.status === 'deleting' || deletion.pending}
@@ -182,6 +189,7 @@ function SessionCard({session, location, macImport, reload, admin}) {
     </p>}
     <Feedback {...membership.notice}/>
     <Feedback message={notice}/>
+    <Feedback {...access.notice}/>
     <Feedback {...opening.notice}/>
     <Feedback {...deletion.notice}/>
     {session.profile && qr && <Card className="session-qr" aria-label="QR WireGuard privé">

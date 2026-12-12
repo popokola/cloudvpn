@@ -140,17 +140,46 @@ export function apiURL(path) {
   return apiOrigin + '/api' + path;
 }
 
+let renewal;
+
+async function renewSession() {
+  // Another tab may already have rotated the shared cookies while we waited.
+  const check = () => fetch(apiURL('/me'), {credentials: 'include'});
+  const current = await check();
+  if (current.status !== 401) return current;
+  const response = await fetch(apiURL('/web/refresh'), {method: 'POST', credentials: 'include'});
+  // Browsers without Web Locks can race another tab. Never clear a newer cookie.
+  return response.status === 401 ? check() : response;
+}
+
+function refreshOnce() {
+  if (!renewal) {
+    const locks = globalThis.navigator?.locks;
+    const task = locks ? locks.request('cloudvpn-session', renewSession) : renewSession();
+    renewal = task.finally(() => { renewal = null; });
+  }
+  return renewal;
+}
+
 export async function api(path, {method = 'GET', body, signal} = {}) {
-  const response = await fetch(apiURL(path), {
+  const webLogin = path === '/login' || (path === '/me' && method === 'PATCH');
+  const request = () => fetch(apiURL(path + (webLogin ? '?client=web' : '')), {
     credentials: 'include',
     method,
     signal,
     headers: body === undefined ? undefined : {'Content-Type': 'application/json'},
     body: body === undefined ? undefined : JSON.stringify(body)
   });
+  let response = await request();
+  if (response.status === 401 && response.headers.get('X-CloudVPN-Renew') === '1' && !signal?.aborted) {
+    const refresh = await refreshOnce();
+    signal?.throwIfAborted();
+    if (refresh.ok) response = await request();
+    else if (refresh.status !== 401) response = refresh.clone();
+  }
   if (!response.ok) {
     const message = (await response.text()).trim();
-    if (response.status === 401 && path !== '/login' && path !== '/me') {
+    if (response.status === 401 && path !== '/login' && (path !== '/me' || method !== 'GET')) {
       window.dispatchEvent(new Event(unauthorized));
     }
     throw Object.assign(new Error(message || 'La requête a échoué.'), {status: response.status});

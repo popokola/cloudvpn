@@ -1,61 +1,360 @@
 :root {
   color-scheme: light dark;
-  --bg: #f5f6f9;
-  --panel: #fff;
-  --ink: #1d2534;
-  --secondary: #566275;
-  --border: #dce1ea;
-  --accent: #244eb0;
-  --accent-ink: #fff;
-  --error: #a32d3e;
-  font: 16px/1.5 system-ui, sans-serif;
+  --window: light-dark(#f5f5f7, #242426);
+  --surface: light-dark(#fff, #303033);
+  --ink: light-dark(#1d1d1f, #f2f2f4);
+  --muted: light-dark(#65656a, #afafb5);
+  --separator: light-dark(#d9d9de, #46464a);
+  --control: light-dark(#fff, #3b3b40);
+  --control-hover: light-dark(#ebebee, #48484d);
+  --error: light-dark(#aa282b, #ff9a9e);
+  font: 13px/1.45 system-ui, sans-serif;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #15181f;
-    --panel: #1e232d;
-    --ink: #edf0f7;
-    --secondary: #aeb8c9;
-    --border: #363e4e;
-    --accent: #a9bdff;
-    --accent-ink: #18264a;
-    --error: #ffabb7;
+
+* { box-sizing: border-box }
+body { margin: 0; background: var(--window); color: var(--ink) }
+h1, h2, p { margin: 0 }
+h1 { font-size: 19px; line-height: 1.25; font-weight: 650 }
+h2 { font-size: 15px; line-height: 1.35; font-weight: 650 }
+button, input { font: inherit }
+
+button {
+  background: var(--control);
+  color: var(--ink);
+  border: 1px solid var(--separator);
+  border-radius: 6px;
+  padding: 3px 12px;
+  min-height: 27px;
+  cursor: pointer;
+}
+button:hover:not(:disabled) { background: var(--control-hover) }
+button:disabled { opacity: .58; cursor: default }
+button.primary {
+  background: AccentColor;
+  color: AccentColorText;
+  border-color: transparent;
+  font-weight: 600;
+}
+button.primary:hover:not(:disabled) {
+  background: color-mix(in srgb, AccentColor 88%, black);
+}
+:focus-visible { outline: 2px solid AccentColor; outline-offset: 2px }
+
+#root { --titlebar-height: 0px }
+#root:has(> .window-drag) { --titlebar-height: 34px }
+.window-drag {
+  height: var(--titlebar-height);
+  margin-left: 84px;
+  app-region: drag;
+}
+
+.centered {
+  min-height: calc(100vh - var(--titlebar-height));
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  padding-bottom: calc(24px + var(--titlebar-height));
+}
+.login form { width: min(352px, 100%) }
+@media (prefers-reduced-motion: no-preference) {
+  .window-entering .login form {
+    animation: login-enter 300ms cubic-bezier(.2, .7, .3, 1) both;
+  }
+
+  @keyframes login-enter {
+    from { opacity: .8; transform: translateY(8px) }
+    to { opacity: 1; transform: translateY(0) }
   }
 }
-* { box-sizing: border-box }
-body { margin: 0; background: var(--bg); color: var(--ink) }
-h1, h2, h3, p { margin: 0 }
-h1 { font-size: 1.8rem; line-height: 1.15 }
-h2 { font-size: 1.2rem }
-h3 { font-size: 1.1rem }
-button, input { font: inherit }
-button {
-  background: var(--panel); color: var(--ink); border: 1px solid var(--border);
-  border-radius: 9px; padding: 8px 14px; cursor: pointer; min-height: 42px;
+.login-heading { display: grid; justify-items: center; gap: 12px; margin-bottom: 25px }
+.credentials {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: 12px 10px;
 }
-button:disabled { opacity: .48; cursor: default }
-button.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 600 }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px }
-input { width: 100%; padding: 9px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--ink) }
-label { display: grid; gap: 5px }
-header, .section-title, .session, .tunnel, .account, .brand {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+.credentials label { text-align: right }
+.credentials input {
+  width: 100%;
+  min-height: 28px;
+  padding: 4px 7px;
+  border: 1px solid var(--separator);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--ink);
 }
-header { padding: 15px 22px; background: var(--panel); border-bottom: 1px solid var(--border); flex-wrap: wrap }
-.brand { justify-content: flex-start; font-weight: 700 }
-.brand span { width: 12px; height: 12px; border: 3px solid var(--accent); border-radius: 50%; flex: none }
-.account { min-width: 0; color: var(--secondary) }
-.account span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: .875rem }
-.account button { flex: none }
-.panel { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 18px; min-width: 0 }
-.login { min-height: 100vh; display: grid; place-items: center; padding: 20px }
-.login .panel { width: min(390px, 100%); display: grid; gap: 16px; padding: 24px }
-.dashboard { width: min(720px, calc(100% - 36px)); margin: 24px auto; display: grid; gap: 12px }
-.section-title { margin-top: 12px }
-.tunnel { min-height: 105px }
-.tunnel h1 { margin-top: 4px }
-.muted { color: var(--secondary); font-size: .875rem }
+.credentials input:focus { outline: 2px solid AccentColor; outline-offset: 0 }
+.login-actions { display: flex; justify-content: flex-end; margin-top: 21px }
+.login-notice, .retry-session { margin-top: 12px }
+.login .error { margin-top: 12px }
+
+#root:has(> .workspace) {
+  --sidebar: light-dark(#eceff5, #1d2027);
+  --workspace: light-dark(#f7f8fb, #252830);
+  --card: light-dark(#fff, #2b303a);
+  --line: light-dark(#e1e5ed, #383e4a);
+  --blue: light-dark(#2b54b1, #a4bbff);
+  --blue-tint: light-dark(#e3ebff, #303f60);
+  --sidebar-width: 172px;
+  background: linear-gradient(to right, var(--sidebar) calc(var(--sidebar-width) - 1px),
+    var(--line) calc(var(--sidebar-width) - 1px) var(--sidebar-width),
+    var(--workspace) var(--sidebar-width));
+}
+.workspace {
+  display: grid;
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+  height: calc(100vh - var(--titlebar-height));
+  background: var(--workspace);
+}
+
+.workspace-sidebar {
+  display: flex;
+  flex-direction: column;
+  background: var(--sidebar);
+  border-right: 1px solid var(--line);
+  padding: 18px 12px;
+}
+.workspace-brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0 6px 23px;
+  font-weight: 680;
+}
+.workspace-sidebar nav { display: flex; flex: 1; flex-direction: column; gap: 4px }
+.workspace-sidebar nav button:last-child { margin-top: auto }
+.workspace-sidebar nav button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 34px;
+  padding-inline: 8px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+.workspace-sidebar nav button:hover { background: var(--control-hover) }
+.workspace-sidebar nav button[aria-current] {
+  background: var(--blue-tint);
+  color: var(--blue);
+  font-weight: 650;
+}
+.account-initial {
+  display: grid;
+  width: 18px;
+  height: 18px;
+  place-items: center;
+  flex: none;
+  border-radius: 50%;
+  background: var(--blue-tint);
+  color: var(--blue);
+  font-size: 10px;
+  font-weight: 680;
+}
+.globe {
+  position: relative;
+  width: 16px;
+  height: 16px;
+  margin-inline: 1px;
+  flex: none;
+  border: 1.4px solid currentColor;
+  border-radius: 50%;
+}
+.globe::before, .globe::after { content: ''; position: absolute }
+.globe::before { inset: -1px 3px; border: 1px solid currentColor; border-radius: 50% }
+.globe::after { inset: calc(50% - .5px) 0 auto; border-top: 1px solid currentColor }
+
+.workspace-main {
+  width: 100%;
+  max-width: 760px;
+  min-width: 0;
+  margin-inline: auto;
+  padding: 18px 24px 24px;
+  overflow: auto;
+}
+.workspace-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 15px;
+}
+.workspace-heading h1 { font-size: 25px; letter-spacing: -.025em }
+.refresh {
+  display: grid;
+  place-items: center;
+  width: 31px;
+  height: 31px;
+  padding: 0;
+  background: var(--card);
+  border-color: var(--line);
+  border-radius: 8px;
+  font-size: 21px;
+  line-height: 1;
+}
+.connection-status, .account-profile {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 15px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--card);
+}
+.connection-status {
+  min-height: 91px;
+  flex-wrap: wrap;
+  background: linear-gradient(110deg, var(--blue-tint), var(--card) 50%);
+}
+.connection-icon {
+  display: grid;
+  flex: none;
+  width: 54px;
+  height: 54px;
+  place-items: center;
+  border-radius: 14px;
+  background: light-dark(rgb(255 255 255 / 70%), rgb(16 22 39 / 38%));
+}
+.connection-status h2 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 3px;
+}
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: light-dark(#697285, #a1aabc);
+}
+.selected-profile {
+  display: grid;
+  max-width: 100%;
+  min-width: 0;
+  padding-inline-start: 12px;
+  border-inline-start: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.profiles { margin-top: 20px }
+.profiles > h2 { margin-bottom: 8px }
+.profile-state {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 16px 10px 8px;
+  text-align: center;
+}
+.profile-state h3 { margin: 0 0 4px; font-size: 14px }
+.profile-state p { max-width: 35ch; overflow-wrap: anywhere }
+.empty-profiles {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  color: var(--blue);
+  background: var(--blue-tint);
+}
+.empty-profiles::before, .empty-profiles::after {
+  content: '';
+  position: absolute;
+  width: 15px;
+  height: 10px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+}
+.empty-profiles::before { inset: 9px auto auto 8px }
+.empty-profiles::after { inset: 13px auto auto 12px; background: var(--blue-tint) }
+.dashboard-link { background: var(--card); border-color: var(--line); font-weight: 600 }
+.dashboard-link span { margin-left: 3px; color: var(--blue) }
+
+.vpn-list {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+}
+.vpn {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 12px;
+  cursor: pointer;
+}
+.vpn + .vpn { border-top: 1px solid var(--line) }
+.vpn:first-of-type { border-radius: 9px 9px 0 0 }
+.vpn:last-of-type { border-radius: 0 0 9px 9px }
+.vpn:only-of-type { border-radius: 9px }
+.vpn:hover { background: var(--control-hover) }
+.vpn:has(input:checked) { background: var(--blue-tint) }
+.vpn .globe { color: var(--blue) }
+.vpn input { flex: none; margin: 0 }
+.vpn-description { display: grid; flex: 1; min-width: 0; gap: 1px; overflow-wrap: anywhere }
+.account-profile .account-initial { width: 38px; height: 38px; font-size: 16px }
+.account-profile div { min-width: 0; overflow-wrap: anywhere }
+.appearance {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 14px;
+  padding: 12px 15px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+}
+.theme-selector {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  width: min(100%, 238px);
+  padding: 3px;
+  border-radius: 9px;
+  background: light-dark(#e9eaf0, #1d2027);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 6%);
+}
+.theme-selector label { position: relative; cursor: pointer }
+.theme-selector span {
+  display: block;
+  padding: 4px 2px;
+  border-radius: 6px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.theme-selector label:hover span { color: var(--ink) }
+.theme-selector input:checked + span {
+  background: light-dark(white, #494f5c);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 16%);
+}
+.theme-selector input:focus-visible + span {
+  outline: 2px solid AccentColor;
+  outline-offset: 1px;
+}
+.appearance .error { flex-basis: 100% }
+.logout { margin-top: 14px }
+.workspace .error { margin-top: 10px }
+
+@media (max-width: 550px) {
+  #root:has(> .workspace) { --sidebar-width: 122px }
+  .workspace-sidebar { padding-inline: 8px }
+  .workspace-brand { margin-inline: 2px; gap: 5px }
+  .workspace-main { padding-inline: 14px }
+}
+
+.muted { color: var(--muted); font-size: 12px }
 .error { color: var(--error); overflow-wrap: anywhere }
-@media (max-width: 560px) {
-  .tunnel, .session { flex-wrap: wrap }
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

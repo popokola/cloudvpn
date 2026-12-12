@@ -1,29 +1,13 @@
-import {useCallback, useEffect, useState} from 'react';
+import {useCallback, useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
+import logo from '../../../frontend/public/cloudvpn-icon.png';
 import './style.css';
 
 const client = window.cloudvpn;
 const date = new Intl.DateTimeFormat('fr-FR', {dateStyle: 'medium', timeStyle: 'short'});
-const statusLabels = {
-  creating: 'Création en cours',
-  'profile-ready': 'Disponible',
-  'waiting-handshake': 'En attente',
-  connected: 'VPN actif',
-  deleting: 'Suppression en cours',
-  'create-rejected': 'Création refusée',
-  'cleanup-error': 'Suppression à confirmer',
-  error: 'Erreur'
-};
-const tunnelLabels = {
-  unavailable: 'Module VPN indisponible',
-  disconnected: 'Déconnecté',
-  connecting: 'Connexion en cours',
-  connected: 'Tunnel actif',
-  reasserting: 'Reconnexion en cours',
-  disconnecting: 'Déconnexion en cours'
-};
+const providerNames = {vultr: 'Vultr', linode: 'Linode', hetzner: 'Hetzner'};
 
-function Login({onLogin}) {
+function Login({onLogin, notice, onRetrySession}) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   async function submit(event) {
@@ -42,122 +26,266 @@ function Login({onLogin}) {
     }
   }
 
-  return <main className="login">
-    <form className="panel" onSubmit={submit}>
-      <div className="brand"><span aria-hidden="true"/>CloudVPN</div>
-      <h1>Connexion</h1>
-      <label>E-mail<input autoComplete="username" type="email" name="email" required/></label>
-      <label>Mot de passe<input autoComplete="current-password" type="password" name="password" required/></label>
+  return <main className="centered login">
+    <form onSubmit={submit}>
+      <div className="login-heading">
+        <img src={logo} alt="" width="56" height="56"/>
+        <h1>Connexion à CloudVPN</h1>
+      </div>
+      <div className="credentials">
+        <label htmlFor="email">Adresse e-mail</label>
+        <input id="email" autoComplete="username" type="email" name="email" autoFocus required/>
+        <label htmlFor="password">Mot de passe</label>
+        <input id="password" autoComplete="current-password" type="password" name="password" required/>
+      </div>
+      {notice && <p className="login-notice muted" role="status">{notice}</p>}
+      {onRetrySession && <button className="retry-session" type="button" disabled={pending} onClick={onRetrySession}>Réessayer la session</button>}
       {error && <p className="error" role="alert">{error}</p>}
-      <button className="primary" disabled={pending}>{pending ? 'Connexion…' : 'Se connecter'}</button>
+      <div className="login-actions">
+        <button className="primary" disabled={pending}>{pending ? 'Connexion…' : 'Se connecter'}</button>
+      </div>
     </form>
   </main>;
 }
 
-function Dashboard({account, onLogout}) {
-  const [sessions, setSessions] = useState(null);
-  const [tunnel, setTunnel] = useState(null);
-  const [sessionsError, setSessionsError] = useState('');
-  const [tunnelError, setTunnelError] = useState('');
-  const [notice, setNotice] = useState('');
-  const [pending, setPending] = useState(false);
+function VPNChoices({sessions, selectedName, onSelect}) {
+  return <fieldset className="vpn-list">
+    <legend className="visually-hidden">Choisir un VPN</legend>
+    {sessions.map(session => <label key={session.name} className="vpn">
+      <span className="globe" aria-hidden="true"/>
+      <span className="vpn-description">
+        <strong>{session.destination}</strong>
+        <span className="muted">{providerNames[session.provider] || session.provider} · {session.shared ? 'VPN partagé' : 'VPN individuel'}</span>
+      </span>
+      <input type="radio" name="vpn" value={session.name}
+        checked={selectedName === session.name} onChange={() => onSelect(session.name)}/>
+    </label>)}
+  </fieldset>;
+}
 
-  const refresh = useCallback(async () => {
-    await Promise.all([
-      client.sessions().then(data => {
-        setSessions(data);
-        setSessionsError('');
-      }).catch(error => setSessionsError(error.message)),
-      client.tunnel().then(data => {
-        setTunnel(data);
-        setTunnelError('');
-      }).catch(error => setTunnelError(error.message))
-    ]);
+function ConnectionStatus({selected}) {
+  return <section className="connection-status" aria-label="État du tunnel">
+    <div className="connection-icon">
+      <img src={logo} alt="" width="42" height="42"/>
+    </div>
+    <div>
+      <h2><span className="status-dot" aria-hidden="true"/>Tunnel inactif</h2>
+      <p className="muted">La connexion VPN est désactivée dans cette version.</p>
+    </div>
+    {selected && <div className="selected-profile" aria-live="polite">
+      <span className="muted">Profil sélectionné</span>
+      <strong>{selected.destination}</strong>
+      <span className="muted">Expire le {date.format(new Date(selected.expires))}</span>
+    </div>}
+  </section>;
+}
+
+function ProfileState({sessions, sessionsError, refreshing, onRefresh, onOpenDashboard}) {
+  if (sessionsError) return <div className="profile-state" role="alert">
+    <h3>Impossible de charger les VPN</h3>
+    <p className="muted">{sessionsError}</p>
+    <button disabled={refreshing} onClick={onRefresh}>Réessayer</button>
+  </div>;
+  if (sessions === null) return <div className="profile-state muted" role="status">
+    Recherche des VPN disponibles…
+  </div>;
+  return <div className="profile-state">
+    <span className="empty-profiles" aria-hidden="true"/>
+    <div>
+      <h3>Aucun VPN disponible</h3>
+      <p className="muted">{onOpenDashboard
+        ? 'Prépare un profil dans le tableau de bord. Il apparaîtra ici dès qu’il sera prêt.'
+        : 'Les profils VPN de ton compte apparaîtront ici dès qu’ils seront prêts.'}</p>
+    </div>
+    {onOpenDashboard && <button className="dashboard-link" onClick={onOpenDashboard}>
+      Ouvrir le tableau de bord <span aria-hidden="true">↗</span>
+    </button>}
+  </div>;
+}
+
+function Appearance() {
+  const [theme, setTheme] = useState('');
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    client.getTheme().then(setTheme, error => setError(error.message));
   }, []);
 
-  useEffect(() => {
-    let timer;
-    let active = true;
-    async function poll() {
-      await refresh();
-      if (active) timer = setTimeout(poll, 5000);
-    }
-    poll();
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [refresh]);
-
-  async function run(action) {
+  async function changeTheme(event) {
+    if (pending) return;
+    const choice = event.target.value;
     setPending(true);
-    setNotice('');
+    setError('');
     try {
-      await action();
+      await client.setTheme(choice);
+      setTheme(choice);
     } catch (error) {
-      setNotice(error.message);
+      setError(error.message);
     } finally {
       setPending(false);
     }
   }
 
-  const active = ['connected', 'connecting', 'reasserting'].includes(tunnel?.status);
-  const canConnect = tunnel?.available && tunnel.status === 'disconnected' && !tunnelError;
-  const connectedSession = sessions?.find(session => session.name === tunnel?.name);
+  return <section className="appearance">
+    <strong id="appearance-title">Apparence</strong>
+    <div className="theme-selector" role="radiogroup" aria-labelledby="appearance-title" aria-busy={pending}>
+      {[['system', 'Système'], ['light', 'Claire'], ['dark', 'Sombre']].map(([value, label]) =>
+        <label key={value}>
+          <input className="visually-hidden" type="radio" name="theme" value={value}
+            checked={theme === value} disabled={!theme} onChange={changeTheme}/>
+          <span>{label}</span>
+        </label>
+      )}
+    </div>
+    {error && <p className="error" role="alert">{error}</p>}
+  </section>;
+}
 
-  return <>
-    <header>
-      <div className="brand"><span aria-hidden="true"/>CloudVPN</div>
-      <div className="account">
-        <span title={account.email}>{account.email}</span>
-        <button disabled={pending} onClick={() => run(async () => {
-          await client.logout();
-          onLogout();
-        })}>Se déconnecter</button>
-      </div>
-    </header>
-    <main className="dashboard">
-      <section className="panel tunnel">
-        <div>
-          <p className="muted">Connexion VPN</p>
-          <h1>{tunnelError ? 'État indisponible' : tunnelLabels[tunnel?.status] || 'Vérification…'}</h1>
-          {active && connectedSession && <p>{connectedSession.destination}</p>}
-        </div>
-        {active && <button disabled={pending} onClick={() => run(async () => setTunnel(await client.disconnect()))}>
-          Déconnecter le VPN
-        </button>}
+function Dashboard({account, rememberError, onLogout}) {
+  const [view, setView] = useState('vpn');
+  const [sessions, setSessions] = useState(null);
+  const [sessionsError, setSessionsError] = useState('');
+  const [logoutError, setLogoutError] = useState('');
+  const [openError, setOpenError] = useState('');
+  const [selectedName, setSelectedName] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const requestPending = useRef(false);
+
+  const refresh = useCallback(async () => {
+    if (requestPending.current) return;
+    requestPending.current = true;
+    setRefreshing(true);
+    try {
+      const {profiles, expired} = await client.sessions();
+      if (expired) {
+        onLogout('Ta session a expiré. Reconnecte-toi.');
+        return;
+      }
+      const now = Date.now();
+      const available = profiles.filter(session =>
+        session.profile && !session.busy && Date.parse(session.expires) > now);
+      setSessions(available);
+      setSelectedName(name => available.some(session => session.name === name) ? name : '');
+      setSessionsError('');
+    } catch (error) {
+      setSessionsError(error.message);
+    } finally {
+      requestPending.current = false;
+      setRefreshing(false);
+    }
+  }, [onLogout]);
+
+  useEffect(() => {
+    refresh();
+    const timer = setInterval(refresh, 5000);
+    return () => clearInterval(timer);
+  }, [refresh]);
+
+  async function logout() {
+    setLoggingOut(true);
+    setLogoutError('');
+    try {
+      await client.logout();
+      onLogout();
+    } catch (error) {
+      setLogoutError(error.message);
+      setLoggingOut(false);
+    }
+  }
+
+  async function openDashboard() {
+    setOpenError('');
+    try {
+      await client.openDashboard();
+    } catch (error) {
+      setOpenError(error.message);
+    }
+  }
+
+  const selected = sessions?.find(session => session.name === selectedName);
+  const initial = account.email.charAt(0).toUpperCase();
+  return <div className="workspace">
+    <aside className="workspace-sidebar">
+      <div className="workspace-brand"><img src={logo} alt="" width="24" height="24"/>CloudVPN</div>
+      <nav aria-label="CloudVPN">
+        <button aria-current={view === 'vpn' ? 'page' : undefined} onClick={() => setView('vpn')}>
+          <span className="globe" aria-hidden="true"/>VPN
+        </button>
+        <button aria-current={view === 'account' ? 'page' : undefined} onClick={() => setView('account')}>
+          <span className="account-initial" aria-hidden="true">{initial}</span>Compte
+        </button>
+      </nav>
+    </aside>
+    {view === 'vpn' ? <main className="workspace-main">
+      <header className="workspace-heading">
+        <h1>VPN</h1>
+        <button className="refresh" disabled={refreshing} onClick={refresh}
+          aria-label="Actualiser les profils VPN" title="Actualiser les profils VPN">
+          <span aria-hidden="true">↻</span>
+        </button>
+      </header>
+      <ConnectionStatus selected={sessionsError ? null : selected}/>
+      {rememberError && <p className="error" role="status">{rememberError}</p>}
+      <section className="profiles" aria-labelledby="profiles-heading">
+        <h2 id="profiles-heading">Profils VPN</h2>
+        {!sessionsError && sessions?.length > 0
+          ? <VPNChoices sessions={sessions} selectedName={selectedName} onSelect={setSelectedName}/>
+          : <ProfileState sessions={sessions} sessionsError={sessionsError} refreshing={refreshing}
+            onRefresh={refresh} onOpenDashboard={account.admin === true ? openDashboard : undefined}/>}
+        {openError && <p className="error" role="alert">{openError}</p>}
       </section>
-      {tunnelError && <p className="error" role="alert">{tunnelError}</p>}
-      {tunnel && !tunnel.available && <p className="muted">Le module VPN signé est nécessaire pour connecter le tunnel depuis cette app.</p>}
-      {notice && <p className="error" role="alert">{notice}</p>}
-      <div className="section-title">
-        <h2>Sessions actives</h2>
-        <button disabled={pending} onClick={() => run(refresh)}>Actualiser</button>
-      </div>
-      {sessionsError && <p className="error" role="alert">{sessionsError}</p>}
-      {!sessions && !sessionsError && <p className="muted" role="status">Chargement…</p>}
-      {sessions?.length === 0 && <p className="panel muted">Crée un VPS dans le tableau de bord CloudVPN pour le retrouver ici.</p>}
-      {sessions?.map(session => <article key={session.name} className="panel session">
-        <div>
-          <h3>{session.destination}</h3>
-          <p className="muted">{session.provider === 'linode' ? 'Linode' : session.provider === 'hetzner' ? 'Hetzner' : 'Vultr'} · {statusLabels[session.status] || session.status}</p>
-          <p className="muted">Expire le {date.format(new Date(session.expires))}</p>
-        </div>
-        {session.profile && <button className="primary"
-          disabled={pending || !canConnect || session.busy}
-          onClick={() => run(async () => setTunnel(await client.connect(session.name)))}>
-          Connecter
-        </button>}
-      </article>)}
-    </main>
-  </>;
+    </main> : <main className="workspace-main">
+      <header className="workspace-heading"><h1>Compte</h1></header>
+      <section className="account-profile" aria-label="Compte CloudVPN">
+        <span className="account-initial" aria-hidden="true">{initial}</span>
+        <div><h2>Compte CloudVPN</h2><p className="muted">{account.email}</p></div>
+      </section>
+      <Appearance/>
+      <button className="logout" disabled={loggingOut} onClick={logout}>
+        {loggingOut ? 'Déconnexion…' : 'Se déconnecter'}
+      </button>
+      {logoutError && <p className="error" role="alert">{logoutError}</p>}
+    </main>}
+  </div>;
 }
 
 function App() {
   const [account, setAccount] = useState(null);
-  return account
-    ? <Dashboard account={account} onLogout={() => setAccount(null)}/>
-    : <Login onLogin={setAccount}/>;
+  const [restoring, setRestoring] = useState(true);
+  const [restoreError, setRestoreError] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [rememberError, setRememberError] = useState('');
+  const restore = useCallback(async () => {
+    setRestoring(true);
+    setRestoreError(false);
+    try {
+      setAccount(await client.restoreSession());
+    } catch {
+      setRestoreError(true);
+    } finally {
+      setRestoring(false);
+    }
+  }, []);
+  useEffect(() => { restore(); }, [restore]);
+
+  const onLogout = useCallback((message = '') => {
+    setAccount(null);
+    setNotice(message);
+    setRememberError('');
+  }, []);
+  return <>
+    {client.integratedTitleBar && <div className="window-drag" aria-hidden="true"/>}
+    {restoring ? <main className="centered muted" role="status">Vérification de la session…</main>
+      : account ? <Dashboard account={account} rememberError={rememberError} onLogout={onLogout}/>
+      : <Login notice={restoreError ? 'Impossible de restaurer la session enregistrée.' : notice}
+        onRetrySession={restoreError ? restore : undefined}
+        onLogin={({account, rememberError}) => {
+          setAccount(account);
+          setRememberError(rememberError);
+          setRestoreError(false);
+        }}/>}
+  </>;
 }
 
 createRoot(document.getElementById('root')).render(<App/>);

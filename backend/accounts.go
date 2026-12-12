@@ -47,8 +47,9 @@ type accountInput struct {
 }
 
 type loginSession struct {
-	userID  string
-	expires time.Time
+	deviceID, client string
+	userID           string
+	expires          time.Time
 }
 
 type loginAttempts struct {
@@ -238,9 +239,12 @@ func (a *dashboard) signIn(w http.ResponseWriter, r *http.Request) {
 	}
 	previous := maps.Clone(a.login)
 	if cookie, err := r.Cookie(a.cookieName()); err == nil {
-		delete(a.login, loginKey(cookie.Value))
+		a.removeLogin(loginKey(cookie.Value))
 	}
-	token := a.issueLogin(user.ID)
+	if cookie, err := r.Cookie(a.refreshCookieName()); err == nil {
+		a.removeLogin(loginKey(accessFromRefresh(cookie.Value)))
+	}
+	token, refresh := a.newCredentials(r, user.ID)
 	a.recordAccount("login", current.Email, current.Email)
 	if err := a.save(); err != nil {
 		a.login = previous
@@ -249,7 +253,7 @@ func (a *dashboard) signIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	delete(a.attempts, source)
-	a.cookie(w, token, int(loginTTL.Seconds()))
+	a.sendCredentials(w, token, refresh)
 	reply(w, current.view())
 }
 
@@ -258,11 +262,12 @@ func (a *dashboard) signOut(w http.ResponseWriter, r *http.Request, user account
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		key := loginKey(cookie.Value)
-		if old, ok := a.login[key]; ok {
-			delete(a.login, key)
+		if _, ok := a.login[key]; ok {
+			previous := maps.Clone(a.login)
+			a.removeLogin(key)
 			a.recordAccount("logout", user.Email, user.Email)
 			if err := a.save(); err != nil {
-				a.login[key] = old
+				a.login = previous
 				a.undoEvent()
 				a.serverError(w, err)
 				return
@@ -270,6 +275,7 @@ func (a *dashboard) signOut(w http.ResponseWriter, r *http.Request, user account
 		}
 	}
 	a.cookie(w, "", -1)
+	a.refreshCookie(w, "", -1)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -317,11 +323,11 @@ func (a *dashboard) updateAccount(w http.ResponseWriter, r *http.Request, curren
 	updated.Preferences = saved.Preferences
 	a.db.Users[current.ID] = updated
 	var previous map[string]loginSession
-	var token string
+	var token, refresh string
 	if changeCredentials {
 		previous = maps.Clone(a.login)
 		a.revokeLogins(current.ID)
-		token = a.issueLogin(current.ID)
+		token, refresh = a.newCredentials(r, current.ID)
 	}
 	a.recordAccount("account-updated", updated.Email, current.Email)
 	if err := a.save(); err != nil {
@@ -334,7 +340,7 @@ func (a *dashboard) updateAccount(w http.ResponseWriter, r *http.Request, curren
 		return
 	}
 	if changeCredentials {
-		a.cookie(w, token, int(loginTTL.Seconds()))
+		a.sendCredentials(w, token, refresh)
 	}
 	reply(w, updated.view())
 }

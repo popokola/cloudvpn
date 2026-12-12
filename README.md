@@ -47,6 +47,12 @@ Ouvre [le tableau de bord local](http://127.0.0.1:5173). En développement, Vite
 
 Pour utiliser CloudVPN, connecte-toi avec le compte initial, puis utilise **Utilisateurs** pour créer et gérer les comptes standards. Désactiver un compte révoque ses connexions au tableau de bord et laisse le nettoyage des VPS suivre son échéance. Avant de supprimer un compte, nettoie ses sessions VPS dans **Sessions actives**. Le compte administrateur est protégé. Le mot de passe actuel est demandé pour modifier l’e-mail ou le mot de passe. Une seule instance de CloudVPN doit utiliser le dossier de données. Le premier lancement du tableau de bord affecte une éventuelle session de l’ancienne version à l’administrateur.
 
+### Sessions et appareils connectés
+
+Dans **Mon profil → Sécurité → Appareils connectés**, chaque ligne correspond à une session. Deux navigateurs sur le même ordinateur peuvent donc apparaître séparément. La date indique la dernière émission des jetons. Déconnecter une session révoque son accès au compte et son renouvellement. Les profils WireGuard et les VPS ont leur propre cycle de vie.
+
+Le web utilise `POST /api/login?client=web` puis `POST /api/web/refresh` avec deux cookies HttpOnly, SameSite Strict et Secure en production. L’accès dure 15 minutes. Chaque renouvellement remplace les deux jetons et ouvre une nouvelle période de 30 jours. Les sessions classiques restent limitées à 12 heures. Déployer l’API avant le frontend. Au démarrage, la migration Turso ajoute automatiquement `device_id` et `client` à `cloudvpn_login_sessions`.
+
 ## Base Turso
 
 Configure les variables suivantes dans le fichier `.env` local, ou dans l’environnement de la Machine Fly.io. Utilise l’URL de ta base Turso pour `TURSO_DATABASE_URL`. Garde le jeton dans un secret Fly ou un fichier `.env` privé.

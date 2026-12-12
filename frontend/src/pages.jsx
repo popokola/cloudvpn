@@ -1,7 +1,7 @@
 import {useLayoutEffect, useRef, useState} from 'react';
 import {toast} from 'sonner';
 import {api, useQuery} from './state';
-import {Button, ButtonGroup, Card, CountryFlag, Feedback, Input, NativeSelect} from './ui';
+import {Badge, Button, ButtonGroup, Card, CountryFlag, Feedback, Input, NativeSelect} from './ui';
 
 export const providerNames = {vultr: 'Vultr', hetzner: 'Hetzner', linode: 'Linode'};
 export const date = new Intl.DateTimeFormat('fr', {dateStyle: 'medium', timeStyle: 'short'});
@@ -439,8 +439,58 @@ export function CreatePage({account, defaultRate, platform, locations = [], loca
   </section>;
 }
 
+const deviceIcons = {
+  browser: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM3 9h18M7 6.5h.01M10 6.5h.01',
+  laptop: 'M4 16V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10M4 16h16l2 3H2z',
+  refresh: 'M20 5v5h-5M4 19v-5h5M20 10a8.25 8.25 0 0 0-15-3M4 14a8.25 8.25 0 0 0 15 3',
+  logout: 'M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5M10 12h11m-5-5 5 5-5 5'
+};
+
+function DeviceIcon({name}) {
+  return <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none"
+    stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+    <path d={deviceIcons[name]}/>
+  </svg>;
+}
+
+function Devices({devices}) {
+  const revoke = useMutation();
+  return <Card className="security shadow-none" aria-labelledby="security-title">
+    <header>
+      <h2 id="security-title"><span className="sr-only">Sécurité · </span>Appareils connectés</h2>
+      <Button variant="ghost" className="device-refresh" aria-label="Actualiser les appareils" title="Actualiser"
+        aria-busy={devices.pending} disabled={devices.pending || revoke.pending} onClick={devices.reload}>
+        <DeviceIcon name="refresh"/>
+      </Button>
+    </header>
+    <Feedback message={devices.error} error/>
+    {!devices.data && devices.pending && <p className="muted" role="status">Chargement des appareils…</p>}
+    {devices.data?.map(device => <div className="device-row" key={device.id}>
+      <DeviceIcon name={device.name === 'CloudVPN pour Mac' ? 'laptop' : 'browser'}/>
+      <div>
+        <strong>{device.name}</strong>
+        <time dateTime={device.seen} title="Dernière actualisation de la session">
+          <span className="sr-only">Session actualisée le </span>{date.format(new Date(device.seen))}
+        </time>
+      </div>
+      {device.current ? <Badge tone="ok">Cet appareil</Badge>
+        : <Button variant="ghost" className="device-logout" disabled={revoke.pending || devices.pending}
+          title="Déconnecter" aria-label={'Déconnecter ' + device.name}
+          onClick={() => {
+            if (!confirm('Déconnecter « ' + device.name + ' » de ton compte CloudVPN ?')) return;
+            revoke.run(async () => {
+              await api('/me/devices/' + device.id, {method: 'DELETE'});
+              devices.reload();
+            }, 'Appareil déconnecté.');
+          }}><DeviceIcon name="logout"/><span>Déconnecter</span></Button>}
+    </div>)}
+    <Feedback {...revoke.notice}/>
+  </Card>;
+}
+
 export function ProfilePage({account, onAccount}) {
   const update = useMutation();
+  const devices = useQuery('/me/devices');
   return <section className="view form-view">
     <h1>Mon profil</h1>
     <Card className="panel form-panel">
@@ -451,6 +501,7 @@ export function ProfilePage({account, onAccount}) {
         update.run(async () => {
           const updated = await api('/me', {method: 'PATCH', body});
           onAccount(updated);
+          devices.reload();
           form.elements.password.value = '';
           form.elements.current_password.value = '';
         }, 'Profil enregistré.');
@@ -467,6 +518,7 @@ export function ProfilePage({account, onAccount}) {
         <Feedback {...update.notice}/>
       </form>
     </Card>
+    <Devices devices={devices}/>
   </section>;
 }
 

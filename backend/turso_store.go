@@ -73,6 +73,10 @@ func (t *tursoStore) load() (store, map[string]loginSession, error) {
 		table   string
 		columns []tursoColumn
 	}{
+		{"cloudvpn_login_sessions", []tursoColumn{
+			{"device_id", "TEXT NOT NULL DEFAULT ''"},
+			{"client", "TEXT NOT NULL DEFAULT ''"},
+		}},
 		{"cloudvpn_vps_sessions", []tursoColumn{
 			{"shared_config", "TEXT NOT NULL DEFAULT '{}'"},
 			{"destination_name", "TEXT NOT NULL DEFAULT ''"},
@@ -106,7 +110,7 @@ func (t *tursoStore) load() (store, map[string]loginSession, error) {
 			'at',occurred_at,'action',action,'name',vps_name,'destination',destination,
 			'provider',provider,'owner',subject_email,'actor',actor_email,'hourly_usd',hourly_usd,'monthly_usd',monthly_usd
 		) FROM cloudvpn_audit_log ORDER BY id`),
-		statement(`SELECT json_object('Hash',token_hash,'UserID',user_id,'Expires',expires_at)
+		statement(`SELECT json_object('Hash',token_hash,'DeviceID',device_id,'Client',client,'UserID',user_id,'Expires',expires_at)
 			FROM cloudvpn_login_sessions`),
 		statement("COMMIT"),
 	)
@@ -130,8 +134,8 @@ func (t *tursoStore) load() (store, map[string]loginSession, error) {
 		return store{}, nil, err
 	}
 	tokens, err := decodeRows[struct {
-		Hash, UserID string
-		Expires      time.Time
+		Hash, UserID, DeviceID, Client string
+		Expires                        time.Time
 	}](results[5])
 	if err != nil {
 		return store{}, nil, err
@@ -145,7 +149,7 @@ func (t *tursoStore) load() (store, map[string]loginSession, error) {
 		db.Sessions[session.Name] = session
 	}
 	for _, token := range tokens {
-		login[token.Hash] = loginSession{token.UserID, token.Expires}
+		login[token.Hash] = loginSession{userID: token.UserID, expires: token.Expires, deviceID: token.DeviceID, client: token.Client}
 	}
 	t.remember(db, login)
 	return db, login, nil
@@ -262,9 +266,9 @@ func (t *tursoStore) changes(db store, login map[string]loginSession) []tursoReq
 		if p, ok := t.savedLogins[hash]; ok && p == token {
 			continue
 		}
-		ops = append(ops, statement(`INSERT INTO cloudvpn_login_sessions (token_hash,user_id,expires_at)
-			VALUES (?,?,?) ON CONFLICT(token_hash) DO UPDATE SET expires_at=excluded.expires_at`,
-			hash, token.userID, dateValue(token.expires)))
+		ops = append(ops, statement(`INSERT INTO cloudvpn_login_sessions (token_hash,user_id,expires_at,device_id,client)
+			VALUES (?,?,?,?,?) ON CONFLICT(token_hash) DO UPDATE SET expires_at=excluded.expires_at`,
+			hash, token.userID, dateValue(token.expires), token.deviceID, token.client))
 	}
 	for hash := range t.savedLogins {
 		if _, ok := login[hash]; !ok {
