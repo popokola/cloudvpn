@@ -6,7 +6,7 @@ import {join} from 'node:path';
 export function windowsTunnel(api, launch = () => spawn(
   join(process.resourcesPath, 'vpn', 'CloudVPNService.exe'), ['client'],
   {windowsHide: true, stdio: ['pipe', 'pipe', 'ignore']}
-), changeRoute = () => {}) {
+), changeRoute = () => {}, onTraffic = () => {}) {
   let routeVersion = 0;
   let relay, pending, timer, generation = 0;
   let state = {status: 'disconnected'};
@@ -43,6 +43,10 @@ export function windowsTunnel(api, launch = () => spawn(
       let message;
       try { message = JSON.parse(line); } catch { return failed(); }
       const {status, error} = message;
+      if (status === 'traffic') {
+        if (state.status === 'connected') onTraffic(message.traffic);
+        return;
+      }
       if (status === 'error') return finish(pending?.previous ?? state, error);
       if (status === 'disconnected') {
         relay = null;
@@ -50,6 +54,7 @@ export function windowsTunnel(api, launch = () => spawn(
         finish({status, error}, error);
       } else if (status === 'connected' && pending?.name) {
         finish({status, name: pending.name, destination: pending.destination});
+        onTraffic(message.traffic, true);
       } else if (status === 'connecting' && pending?.name) {
         state = {...state, waiting: true};
       } else failed();

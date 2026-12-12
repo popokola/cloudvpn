@@ -47,6 +47,7 @@ contextBridge.exposeInMainWorld('cloudvpn', Object.freeze({
   restoreSession: () => invoke('restore'),
   getTheme: () => invoke('get-theme'),
   setTheme: theme => invoke('set-theme', theme),
+  usage: () => invoke('usage'),
   sessions: () => invoke('sessions'),
   openDashboard: () => invoke('open-dashboard'),
   logout: () => invoke('logout')

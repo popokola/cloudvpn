@@ -84,14 +84,14 @@ export class CloudVPNAPI {
     await this.#accept(response, session);
   }
 
-  async #get(path, timeout) {
+  async #authenticated(path, timeout, body) {
     const session = this.#session;
     if (!session) throw Object.assign(new Error('Ta connexion a expiré.'), {status: 401});
-    const get = cookie => this.#request(path, {timeout, headers: {Cookie: cookie}});
+    const request = cookie => this.#request(path, {timeout, method: body ? 'POST' : 'GET', body, headers: {Cookie: cookie}});
     const cookie = session.cookie;
     try {
       try {
-        return await get(cookie);
+        return await request(cookie);
       } catch (error) {
         if (error.status !== 401 || !session.refresh || this.#session !== session) throw error;
       }
@@ -101,7 +101,7 @@ export class CloudVPNAPI {
         await this.#renewing;
       }
       if (this.#session !== session) throw new Error('Session remplacée.');
-      return await get(session.cookie);
+      return await request(session.cookie);
     } catch (error) {
       if (error.status === 401 && this.#session === session) {
         this.#session = null;
@@ -113,7 +113,7 @@ export class CloudVPNAPI {
 
   async me(timeout) {
     if (!this.#session) return null;
-    return (await this.#get('/me', timeout)).json();
+    return (await this.#authenticated('/me', timeout)).json();
   }
 
   async restore() {
@@ -133,8 +133,16 @@ export class CloudVPNAPI {
     }
   }
 
+  async usage(device) {
+    return (await this.#authenticated('/me/usage?except=' + device, 6000)).json();
+  }
+
+  async sendUsage(device, buckets) {
+    await this.#authenticated('/me/usage', 5000, {device, buckets});
+  }
+
   async sessions() {
-    return (await this.#get('/sessions?shared=1')).json();
+    return (await this.#authenticated('/sessions?shared=1')).json();
   }
 
   async profile(name, decodeQR) {
@@ -144,12 +152,12 @@ export class CloudVPNAPI {
     const base = '/sessions/' + encodeURIComponent(name);
     let response;
     try {
-      response = await this.#get(base + '/config');
+      response = await this.#authenticated(base + '/config');
     } catch (error) {
       // Both routes enforce the same sessionProfile authorization on the server.
       if (!decodeQR || error.status !== 404) throw error;
       try {
-        const qr = await this.#get(base + '/qr');
+        const qr = await this.#authenticated(base + '/qr');
         if (qr.headers.get('content-type') !== 'image/png') throw new Error('QR CloudVPN invalide.');
         return await decodeQR(Buffer.from(await qr.arrayBuffer()));
       } catch (fallback) {

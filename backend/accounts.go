@@ -484,10 +484,15 @@ func (a *dashboard) deleteAccount(w http.ResponseWriter, r *http.Request, admin 
 	previous := maps.Clone(a.login)
 	a.revokeLogins(user.ID)
 	revoked := a.revokeSharedPeers(user.ID)
+	usage := a.db.Usage[user.ID]
+	delete(a.db.Usage, user.ID)
 	delete(a.db.Users, user.ID)
 	a.recordAccount("account-deleted", user.Email, admin.Email)
 	if err := a.save(); err != nil {
 		a.db.Users[user.ID] = user
+		if usage != nil {
+			a.db.Usage[user.ID] = usage
+		}
 		maps.Copy(a.db.Sessions, revoked)
 		a.login = previous
 		a.undoEvent()

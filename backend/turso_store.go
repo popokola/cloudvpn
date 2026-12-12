@@ -241,6 +241,18 @@ func (t *tursoStore) changes(db store, login map[string]loginSession) []tursoReq
 			u.Preferences.Theme, u.Preferences.Provider, u.Preferences.Location, u.Preferences.Hours, u.Preferences.Mode, u.Preferences.SharedRateMbps,
 			u.Preferences.VultrBudgetCents, u.Preferences.VultrDefaultPlan))
 	}
+	// Include locally recorded counters in the initial dashboard.json import.
+	if t.revision == 0 && len(db.Usage) > 0 {
+		first, last := usageWindow()
+		for user, rows := range db.Usage {
+			for key, row := range rows {
+				device, _, _ := strings.Cut(key, "/")
+				if usageDevice.MatchString(device) && row.valid(first, last) {
+					ops = append(ops, usageStatement(user, device, row))
+				}
+			}
+		}
+	}
 	for name, s := range db.Sessions {
 		if p, ok := t.saved.Sessions[name]; ok && p == s {
 			continue
@@ -277,7 +289,7 @@ func (t *tursoStore) changes(db store, login map[string]loginSession) []tursoReq
 	}
 	for id := range t.saved.Users {
 		if _, ok := db.Users[id]; !ok {
-			ops = append(ops, statement("DELETE FROM cloudvpn_users WHERE id=?", id))
+			ops = append(ops, statement("DELETE FROM cloudvpn_usage WHERE user_id=?", id), statement("DELETE FROM cloudvpn_users WHERE id=?", id))
 		}
 	}
 	for _, event := range db.History[t.historyCount:] {
