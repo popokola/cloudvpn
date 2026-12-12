@@ -1,6 +1,7 @@
 import {Agent} from 'undici';
 import {setTimeout as delay} from 'node:timers/promises';
 
+const retryDelays = [350, 800, 1500, 3000];
 const retryable = new Set([
   'ECONNRESET', 'ECONNABORTED', 'ETIMEDOUT', 'EPIPE', 'ENETDOWN', 'EHOSTUNREACH',
   'ENETUNREACH', 'EADDRNOTAVAIL', 'EAI_AGAIN', 'ENOTFOUND', 'UND_ERR_SOCKET',
@@ -46,10 +47,14 @@ export class WindowsNetwork {
       } catch (error) {
         // Login and refresh can rotate credentials. Never replay a POST.
         if (options.method !== 'GET' || !retryable.has(networkCode(error)) ||
-            attempt >= 2 || options.signal.aborted || agent !== this.#agent) {
+            attempt >= retryDelays.length || options.signal.aborted || agent !== this.#agent) {
           throw describe(error, tunneled);
         }
-        await delay(attempt ? 1100 : 350);
+        try {
+          await delay(retryDelays[attempt], undefined, {signal: options.signal});
+        } catch {
+          throw describe(options.signal.reason, tunneled);
+        }
         if (agent !== this.#agent) throw describe(error, tunneled);
       }
     }

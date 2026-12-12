@@ -11,7 +11,7 @@ const save = process.argv.includes('--save-test-session');
 const account = {email: 'tester@example.org'};
 const session = {cookie: '__Host-cloudvpn=abc', refresh: 'a'.repeat(64)};
 let renewed = false;
-let simulateReset = false;
+let resetsLeft = 0;
 let recovered = false;
 globalThis.fetch = async (url, {headers}) => {
   assert.equal(new URL(url).origin, origin);
@@ -28,8 +28,8 @@ globalThis.fetch = async (url, {headers}) => {
         'Set-Cookie': '__Host-cloudvpn=def; Secure', 'X-CloudVPN-Refresh': 'b'.repeat(64)
       }});
     case '/api/sessions':
-      if (simulateReset) {
-        simulateReset = false;
+      if (resetsLeft > 0) {
+        resetsLeft--;
         throw new TypeError('fetch failed', {cause: {code: 'ECONNRESET'}});
       }
       return Response.json([{name: 'cvpn-test', destination: 'Paris', profile: 'test.conf', ip: '192.0.2.1',
@@ -68,11 +68,11 @@ async function run() {
     if (!(await win.webContents.executeJavaScript("!!document.querySelector('.workspace .connection-status')"))) continue;
     if (!(await win.webContents.executeJavaScript("!!document.querySelector('.vpn input')"))) continue;
     assert.equal(Menu.getApplicationMenu(), null);
-    simulateReset = true;
+    resetsLeft = 4;
     await win.webContents.executeJavaScript("document.querySelector('.vpn input').click()");
     await delay(100);
     await win.webContents.executeJavaScript("document.querySelector('.vpn-actions button.primary').click()");
-    for (let j = 0; j < 40 && !recovered; j++) await delay(100);
+    for (let j = 0; j < 100 && !recovered; j++) await delay(100);
     assert.ok(recovered, 'Profile request did not recover after the network reset');
     assert.ok(await win.webContents.executeJavaScript("!!document.querySelector('.vpn input:checked')"));
     assert.equal((await rememberedSession.load(origin)).refresh, 'b'.repeat(64));
