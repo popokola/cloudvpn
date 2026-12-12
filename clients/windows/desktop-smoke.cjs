@@ -27,6 +27,8 @@ globalThis.fetch = async (url, {headers}) => {
       return Response.json(account, {headers: {
         'Set-Cookie': '__Host-cloudvpn=def; Secure', 'X-CloudVPN-Refresh': 'b'.repeat(64)
       }});
+    case '/api/me/usage':
+      return Response.json([{hour: Date.now(), received: 1500000, sent: 500000, observed: 3600000, protected: 2700000}]);
     case '/api/sessions':
       if (resetsLeft > 0) {
         resetsLeft--;
@@ -69,6 +71,12 @@ async function run() {
     if (!(await win.webContents.executeJavaScript("!!document.querySelector('.workspace .connection-status')"))) continue;
     if (!(await win.webContents.executeJavaScript("!!document.querySelector('.vpn input')"))) continue;
     assert.equal(Menu.getApplicationMenu(), null);
+    await win.webContents.executeJavaScript("document.querySelectorAll('nav button')[1].click()");
+    await delay(500);
+    assert.equal(await win.webContents.executeJavaScript("document.querySelector('.transfer-row strong').textContent"), '2 Mo');
+    assert.equal(await win.webContents.executeJavaScript("document.querySelectorAll('[role=tab]').length"), 3);
+    await win.webContents.executeJavaScript("document.querySelector('nav button').click()");
+    await delay(200);
     resetsLeft = 4;
     await win.webContents.executeJavaScript("document.querySelector('.vpn input').click()");
     await delay(100);

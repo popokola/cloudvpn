@@ -68,3 +68,14 @@ CREATE TABLE IF NOT EXISTS cloudvpn_audit_log (
     hourly_usd REAL NOT NULL DEFAULT 0,
     monthly_usd REAL NOT NULL DEFAULT 0
 );
+
+CREATE TABLE IF NOT EXISTS cloudvpn_usage (
+    user_id TEXT NOT NULL REFERENCES cloudvpn_users (id) ON DELETE CASCADE,
+    hour INTEGER NOT NULL,
+    device TEXT NOT NULL,
+    received INTEGER NOT NULL,
+    sent INTEGER NOT NULL,
+    protected_ms INTEGER NOT NULL,
+    observed_ms INTEGER NOT NULL,
+    PRIMARY KEY (user_id, hour, device)
+);

@@ -2,6 +2,7 @@ import {app, BrowserWindow, ipcMain, Menu, nativeTheme, screen, shell, systemPre
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath, pathToFileURL} from 'node:url';
+import {Usage} from './usage.mjs';
 import {CloudVPNAPI} from './api.mjs';
 import {loadTheme, rememberedSession, saveTheme} from './local-state.mjs';
 // import {makeTunnel} from './tunnel.mjs';
@@ -15,8 +16,10 @@ const animated = windows || process.platform === 'darwin';
 const network = windows ? new (await import('./windows-network.mjs')).WindowsNetwork() : null;
 const api = new CloudVPNAPI(process.env.CLOUDVPN_API_ORIGIN,
   windows || (process.platform === 'darwin' && app.isPackaged) ? rememberedSession : undefined, network);
+let usage;
 const vpn = windows
-  ? (await import('./windows-tunnel.mjs')).windowsTunnel(api, undefined, active => network.changeRoute(active))
+  ? (await import('./windows-tunnel.mjs')).windowsTunnel(api, undefined, active => network.changeRoute(active),
+    (sample, fresh) => usage?.sample(sample, fresh))
   : null;
 const loginSize = {width: 500, height: 400};
 const workspaceSize = {width: 1120, height: 750};
@@ -231,13 +234,38 @@ async function openWindow(withSplash = false) {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
+  function track(account) {
+    usage?.save();
+    usage = account ? new Usage(app.getPath('userData'), process.env.CLOUDVPN_API_ORIGIN, account, api, windows) : null;
+  }
+  setInterval(() => {
+    if (vpn && vpn.status().status !== 'connected') usage?.sample(null);
+  }, 5000).unref();
+  setInterval(() => usage?.sync(), 60000).unref();
+  setInterval(() => usage?.save(), 15000).unref();
+  app.on('before-quit', event => {
+    if (!usage?.enabled) return;
+    const final = usage;
+    usage = null;
+    final.save();
+    event.preventDefault();
+    Promise.race([final.sync(), delay(1800)]).finally(() => app.quit());
+  });
+  handle('cloudvpn:usage', async () => {
+    const current = usage;
+    const result = await current?.snapshot();
+    if (!result || current !== usage) throw new Error('Session expirée.');
+    return result;
+  });
   handle('cloudvpn:login', async (event, email, password) => {
     const result = await api.login(email, password);
+    track(result.account);
     resizeWindow(event, workspaceSize);
     return result;
   });
   handle('cloudvpn:restore', async event => {
     const account = await api.restore();
+    track(account);
     if (account) resizeWindow(event, workspaceSize);
     return account;
   });
@@ -249,7 +277,12 @@ if (!app.requestSingleInstanceLock()) {
   if (vpn) {
     handle('cloudvpn:tunnel', () => vpn.status());
     handle('cloudvpn:connect', (_, name) => vpn.connect(name));
-    handle('cloudvpn:disconnect', () => vpn.disconnect());
+    handle('cloudvpn:disconnect', async () => {
+      const state = await vpn.disconnect();
+      usage?.sample(null);
+      void usage?.sync();
+      return state;
+    });
     app.on('before-quit', () => vpn.dispose());
   }
   handle('cloudvpn:sessions', async event => {
@@ -258,6 +291,7 @@ if (!app.requestSingleInstanceLock()) {
     } catch (error) {
       if (error.status === 401) {
         vpn?.dispose();
+        track(null);
         resizeWindow(event, loginSize);
         return {expired: true};
       }
@@ -266,6 +300,8 @@ if (!app.requestSingleInstanceLock()) {
   });
   handle('cloudvpn:logout', async event => {
     if (vpn) await vpn.disconnect();
+    await usage?.sync();
+    track(null);
     await api.logout();
     resizeWindow(event, loginSize);
   });

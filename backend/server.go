@@ -36,6 +36,7 @@ type auditEvent struct {
 }
 
 type store struct {
+	Usage    map[string]map[string]usageBucket `json:",omitempty"`
 	Users    map[string]account
 	Sessions map[string]Session
 	History  []auditEvent
@@ -210,6 +211,8 @@ func (a *dashboard) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/login", a.signIn)
 	mux.HandleFunc("POST /api/web/refresh", a.refreshWeb)
+	mux.HandleFunc("GET /api/me/usage", a.authenticated(false, a.readUsage))
+	mux.HandleFunc("POST /api/me/usage", a.authenticated(false, a.updateUsage))
 	mux.HandleFunc("GET /api/me/devices", a.authenticated(false, a.devices))
 	mux.HandleFunc("DELETE /api/me/devices/{id}", a.authenticated(false, a.revokeDevice))
 	mux.HandleFunc("POST /api/refresh", a.refreshDesktop)

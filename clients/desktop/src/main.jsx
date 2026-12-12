@@ -2,6 +2,8 @@ import {useCallback, useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import logo from '../../../frontend/public/cloudvpn-icon.png';
 import './style.css';
+import {ChartNoAxesCombined} from 'lucide-react';
+import Statistics from './Statistics.jsx';
 
 const client = window.cloudvpn;
 const date = new Intl.DateTimeFormat('fr-FR', {dateStyle: 'medium', timeStyle: 'short'});
@@ -274,6 +276,9 @@ function Dashboard({account, rememberError, onLogout}) {
         <button aria-current={view === 'vpn' ? 'page' : undefined} onClick={() => setView('vpn')}>
           <span className="globe" aria-hidden="true"/>VPN
         </button>
+        <button aria-current={view === 'statistics' ? 'page' : undefined} onClick={() => setView('statistics')}>
+          <ChartNoAxesCombined size={18} aria-hidden="true"/>Statistiques
+        </button>
         <button aria-current={view === 'account' ? 'page' : undefined} onClick={() => setView('account')}>
           <span className="account-initial" aria-hidden="true">{initial}</span>Compte
         </button>
@@ -300,7 +305,7 @@ function Dashboard({account, rememberError, onLogout}) {
             onRefresh={refresh} onOpenDashboard={account.admin === true ? openDashboard : undefined}/>}
         {openError && <p className="error" role="alert">{openError}</p>}
       </section>
-    </main> : <main className="workspace-main">
+    </main> : view === 'statistics' ? <Statistics/> : <main className="workspace-main">
       <header className="workspace-heading"><h1>Compte</h1></header>
       <section className="account-profile" aria-label="Compte CloudVPN">
         <span className="account-initial" aria-hidden="true">{initial}</span>

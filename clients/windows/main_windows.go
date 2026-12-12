@@ -219,17 +219,26 @@ func stop(s *mgr.Service) error {
 	return errors.New("stop timeout")
 }
 
-func connected() bool {
+type counters struct {
+	Received uint64 `json:"received"`
+	Sent     uint64 `json:"sent"`
+}
+
+func traffic() *counters {
 	a, err := driver.OpenAdapter(adapter)
 	if err != nil {
-		return false
+		return nil
 	}
 	defer a.Close()
 	cfg, err := a.Configuration()
 	if err != nil || cfg.PeerCount != 1 {
-		return false
+		return nil
 	}
-	return recentHandshake(cfg.FirstPeer().LastHandshake, time.Now())
+	peer := cfg.FirstPeer()
+	if !recentHandshake(peer.LastHandshake, time.Now()) {
+		return nil
+	}
+	return &counters{Received: peer.RxBytes, Sent: peer.TxBytes}
 }
 
 type request struct {
@@ -237,8 +246,9 @@ type request struct {
 	Expires               int64
 }
 type response struct {
-	Status string `json:"status"`
-	Error  string `json:"error,omitempty"`
+	Traffic *counters `json:"traffic,omitempty"`
+	Status  string    `json:"status"`
+	Error   string    `json:"error,omitempty"`
 }
 
 func serve(c net.Conn, s *mgr.Service, done <-chan struct{}) {
@@ -266,10 +276,11 @@ func serve(c net.Conn, s *mgr.Service, done <-chan struct{}) {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	var expiry, started time.Time
-	send := func(status, msg string) bool {
+	write := func(r response) bool {
 		c.SetWriteDeadline(time.Now().Add(2 * time.Second))
-		return json.NewEncoder(c).Encode(response{status, msg}) == nil
+		return json.NewEncoder(c).Encode(r) == nil
 	}
+	send := func(status, msg string) bool { return write(response{Status: status, Error: msg}) }
 	for {
 		select {
 		case <-done:
@@ -324,6 +335,10 @@ func serve(c net.Conn, s *mgr.Service, done <-chan struct{}) {
 				continue
 			}
 			state, err := s.Query()
+			var usage *counters
+			if err == nil && state.State == svc.Running {
+				usage = traffic()
+			}
 			switch {
 			case time.Now().After(expiry):
 				if stop(s) != nil {
@@ -334,12 +349,13 @@ func serve(c net.Conn, s *mgr.Service, done <-chan struct{}) {
 			case err != nil || state.State == svc.Stopped:
 				send("disconnected", "Le tunnel Windows s’est arrêté.")
 				return
-			case state.State == svc.Running && connected():
-				if started.IsZero() {
-					continue
+			case usage != nil:
+				status := "traffic"
+				if !started.IsZero() {
+					status = "connected"
+					started = time.Time{}
 				}
-				started = time.Time{}
-				if !send("connected", "") {
+				if !write(response{Status: status, Traffic: usage}) {
 					return
 				}
 			case started.IsZero() || time.Since(started) > 30*time.Second:
