@@ -10,7 +10,7 @@ try {
   Check-Exit
   npm run build
   Check-Exit
-  & ./node_modules/.bin/electron-packager.cmd . CloudVPN --platform=win32 --arch=x64 --out=release --overwrite --asar --ignore='^/release($|/)'
+  node ./node_modules/@electron/packager/bin/electron-packager.mjs . CloudVPN --platform=win32 --arch=x64 --out=release --overwrite --asar --ignore=^/release
   Check-Exit
 } finally { Pop-Location }
 

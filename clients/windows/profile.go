@@ -4,6 +4,7 @@ import (
 	"net/netip"
 	"regexp"
 	"strconv"
+	"time"
 )
 
 // Only accept the profile emitted by backend.config. In particular, never
@@ -28,4 +29,15 @@ func validProfile(s string) bool {
 	slot, _ := strconv.Atoi(fields[1])
 	addr, err := netip.ParseAddr(fields[3])
 	return slot >= 2 && slot <= 254 && err == nil && addr.Is4() && addr.IsGlobalUnicast() && !addr.IsPrivate()
+}
+
+// WireGuardNT reports FILETIME ticks (100 ns since 1601). A zero value
+// means no handshake and would overflow if converted directly to Unix nanos.
+func recentHandshake(ticks uint64, now time.Time) bool {
+	const epoch = 116444736000000000
+	if ticks <= epoch {
+		return false
+	}
+	current := uint64(now.UnixNano()/100) + epoch
+	return ticks <= current && current-ticks < uint64(3*time.Minute/100)
 }

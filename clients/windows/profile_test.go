@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestProfile(t *testing.T) {
@@ -24,5 +25,13 @@ PersistentKeepalive = 25
 		if validProfile(bad) {
 			t.Fatal("accepted invalid profile")
 		}
+	}
+}
+
+func TestHandshake(t *testing.T) {
+	now := time.Unix(1800000000, 0)
+	stamp := uint64(134444736000000000)
+	if !recentHandshake(stamp, now) || recentHandshake(0, now) || recentHandshake(stamp, now.Add(4*time.Minute)) || recentHandshake(stamp+1, now) {
+		t.Fatal("unexpected handshake freshness")
 	}
 }

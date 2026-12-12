@@ -229,8 +229,7 @@ func connected() bool {
 	if err != nil || cfg.PeerCount != 1 {
 		return false
 	}
-	stamp := windows.Filetime{LowDateTime: uint32(cfg.FirstPeer().LastHandshake), HighDateTime: uint32(cfg.FirstPeer().LastHandshake >> 32)}
-	return time.Since(time.Unix(0, stamp.Nanoseconds())) < 3*time.Minute
+	return recentHandshake(cfg.FirstPeer().LastHandshake, time.Now())
 }
 
 type request struct {
@@ -294,6 +293,11 @@ func serve(c net.Conn, s *mgr.Service, done <-chan struct{}) {
 					return
 				}
 				expiry = time.Time{}
+				if !exp.After(time.Now()) {
+					conf.DeleteName(adapter)
+					send("disconnected", "Profil expiré.")
+					continue
+				}
 				if cfg.Save(true) != nil || s.Start() != nil {
 					conf.DeleteName(adapter)
 					send("disconnected", "Démarrage du tunnel impossible.")

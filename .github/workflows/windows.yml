@@ -16,13 +16,13 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: clients/windows/go.mod
           cache-dependency-path: clients/windows/go.sum
@@ -46,7 +46,7 @@ jobs:
               throw 'Uninstall failed'
             }
           }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: CloudVPN-Windows-x64
           path: clients/desktop/release/CloudVPN-Setup-x64.exe
