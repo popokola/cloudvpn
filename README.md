@@ -122,20 +122,22 @@ Garde une seule instance d’API pour cette base afin qu’une seule instance tr
 
 ### Publication automatique avec GitHub Actions
 
-Le [workflow de publication](.github/workflows/publish-images.yml) construit les images web et API pour `linux/amd64` et `linux/arm64` à chaque push sur `main`, y compris un merge. Tu peux aussi le lancer depuis l’onglet **Actions** en sélectionnant `main`.
+Sur `main`, le [workflow Docker](.github/workflows/publish-images.yml) construit uniquement les images dont les fichiers ont changé, pour `linux/amd64` et `linux/arm64`. Un changement limité aux clients ou à la documentation ne déclenche aucune publication. Depuis **Actions**, un lancement manuel sur `main` reconstruit les deux images.
+
+Le [build Windows](.github/workflows/windows.yml) s’exécute sur les branches de travail quand le code Windows, le client Electron partagé ou l’icône commune change. Un nouveau push pertinent remplace le build en cours sur la même branche. Le merge sur `main` ne relance pas le build Windows. Un lancement manuel reste possible.
 
 Dans **Settings → Secrets and variables → Actions** sur GitHub, ajoute `DOCKERHUB_USERNAME` et `DOCKERHUB_TOKEN`. Le token doit pouvoir pousser les images `popokola/cloudvpn-web` et `popokola/cloudvpn-api`.
 
-Chaque image est publiée sous `sha-<SHA complet>`. Après les deux builds, le workflow met à jour les tags `:coolify` et le tag de version du frontend, par exemple `:0.40.0`. Compose suit `:coolify` par défaut. Pour fixer une version dans Coolify, renseigne `CLOUDVPN_WEB_IMAGE_TAG` et `CLOUDVPN_API_IMAGE_TAG` avec les tags SHA voulus.
+Chaque image est publiée sous `sha-<SHA complet>`. Le workflow met à jour le tag `:coolify` de chaque image construite si ses fichiers sont encore à jour sur `main`. Il publie aussi le tag de version du frontend lors d’un build web. Compose suit `:coolify` par défaut. Pour fixer une version dans Coolify, renseigne `CLOUDVPN_WEB_IMAGE_TAG` et `CLOUDVPN_API_IMAGE_TAG` avec les tags SHA voulus.
 
 Si la ressource Coolify utilise une copie de Compose saisie dans l’interface, actualise cette copie avec le fichier `compose.yaml` du dépôt.
 
-Pour déclencher automatiquement le redéploiement après la publication des deux images, ajoute aussi ces deux secrets GitHub.
+Pour déclencher automatiquement le redéploiement après la publication d’une ou des deux images, ajoute aussi ces deux secrets GitHub.
 
 - `COOLIFY_DEPLOY_WEBHOOK` contient l’URL HTTPS du webhook de déploiement authentifié de la ressource Compose.
 - `COOLIFY_TOKEN` contient un jeton API Coolify doté de la permission de déploiement.
 
-Garde les tags `:coolify` pour suivre chaque publication et désactive le déclenchement Coolify au push Git si tu utilises le webhook GitHub Actions. Sans les deux secrets Coolify, redéploie la ressource manuellement après publication. Compare le SHA affiché sous le profil avec le commit publié pour vérifier le déploiement. [Documentation Coolify sur les webhooks de déploiement](https://coolify.io/docs/core/automation/deploy-webhooks)
+Garde les tags `:coolify` pour suivre chaque publication et désactive le déclenchement Coolify au push Git si tu utilises le webhook GitHub Actions. Sans les deux secrets Coolify, redéploie la ressource manuellement après publication. Compare le SHA affiché sous le profil avec le dernier commit publié du frontend pour vérifier le déploiement. [Documentation Coolify sur les webhooks de déploiement](https://coolify.io/docs/core/automation/deploy-webhooks)
 
 ### Publication manuelle des images Docker
 

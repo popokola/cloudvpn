@@ -3,6 +3,26 @@ name: Publish CloudVPN images
 on:
   push:
     branches: [main]
+    # Keep these paths aligned with .github/scripts/image-changes.sh.
+    paths:
+      - 'frontend/src/**'
+      - 'frontend/public/**'
+      - 'frontend/Dockerfile'
+      - 'frontend/.dockerignore'
+      - 'frontend/index.html'
+      - 'frontend/nginx.conf'
+      - 'frontend/package.json'
+      - 'frontend/package-lock.json'
+      - 'frontend/vite.config.js'
+      - 'backend/*.go'
+      - '!backend/*_test.go'
+      - 'backend/shared-agent.py'
+      - 'backend/turso-schema.sql'
+      - 'backend/wireguard-import.applescript'
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'go.mod'
+      - 'go.sum'
   workflow_dispatch:
 
 permissions:
@@ -14,7 +34,8 @@ defaults:
 
 concurrency:
   group: cloudvpn-publish-main
-  cancel-in-progress: false
+  # A pending API build must survive a later web-only push, and vice versa.
+  queue: max
 
 jobs:
   publish:
@@ -26,9 +47,16 @@ jobs:
       API_IMAGE: docker.io/popokola/cloudvpn-api
     steps:
       - name: Check out the commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           persist-credentials: false
+          fetch-depth: 0
+
+      - name: Select changed Docker images
+        id: changes
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: bash .github/scripts/image-changes.sh "$BEFORE" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx
         run: docker buildx create --driver docker-container --use
@@ -45,6 +73,7 @@ jobs:
           printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
 
       - name: Build and publish the frontend
+        if: steps.changes.outputs.web == 'true'
         run: |
           docker buildx build --platform linux/amd64,linux/arm64 \
             --build-arg VITE_BUILD_SHA="$GITHUB_SHA" \
@@ -52,33 +81,40 @@ jobs:
             --push ./frontend
 
       - name: Build and publish the API
+        if: steps.changes.outputs.api == 'true'
         run: |
           docker buildx build --platform linux/amd64,linux/arm64 \
             --tag "$API_IMAGE:sha-$GITHUB_SHA" \
             --push .
 
-      - name: Update the release and Coolify tags
-        id: release
+      - name: Check for newer changes to each image on main
+        id: newer
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          current_revision=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
-          if [[ "$current_revision" != "$GITHUB_SHA" ]]; then
-            echo "A newer commit is on main. Keeping only the SHA-tagged images."
-            exit 0
-          fi
+          git -c credential.helper='!gh auth git-credential' fetch --no-tags origin refs/heads/main
+          bash .github/scripts/image-changes.sh "$GITHUB_SHA" FETCH_HEAD >> "$GITHUB_OUTPUT"
+
+      - name: Update frontend version and Coolify tags
+        id: web
+        if: steps.changes.outputs.web == 'true' && steps.newer.outputs.web == 'false'
+        run: |
           web_version=$(node -p "require('./frontend/package.json').version")
           docker buildx imagetools create \
             --tag "$WEB_IMAGE:$web_version" \
             --tag "$WEB_IMAGE:coolify" \
             "$WEB_IMAGE:sha-$GITHUB_SHA"
+
+      - name: Update API Coolify tag
+        id: api
+        if: steps.changes.outputs.api == 'true' && steps.newer.outputs.api == 'false'
+        run: |
           docker buildx imagetools create \
             --tag "$API_IMAGE:coolify" \
             "$API_IMAGE:sha-$GITHUB_SHA"
-          echo "published=true" >> "$GITHUB_OUTPUT"
 
       - name: Request a Coolify deployment when configured
-        if: steps.release.outputs.published == 'true'
+        if: steps.web.outcome == 'success' || steps.api.outcome == 'success'
         env:
           COOLIFY_DEPLOY_WEBHOOK: ${{ secrets.COOLIFY_DEPLOY_WEBHOOK }}
           COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
