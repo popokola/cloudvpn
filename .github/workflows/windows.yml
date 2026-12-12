@@ -2,14 +2,24 @@ name: CloudVPN Windows
 on:
   workflow_dispatch:
   push:
+    branches-ignore: [main]
     paths:
       - 'clients/windows/**'
       - 'clients/desktop/**'
       - 'frontend/public/cloudvpn-icon.png'
-      - '.github/workflows/windows.yml'
+      - '!clients/**/*.md'
+      - '!clients/desktop/*.swift'
+      - '!clients/desktop/*.icns'
+      - '!clients/desktop/package-mac.mjs'
+      - '!clients/desktop/tunnel.mjs'
+      - '!clients/desktop/pnpm-lock.yaml'
 
 permissions:
   contents: read
+
+concurrency:
+  group: cloudvpn-windows-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
