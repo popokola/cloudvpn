@@ -1,4 +1,4 @@
-import {app, BrowserWindow, ipcMain, nativeTheme, screen, shell} from 'electron';
+import {app, BrowserWindow, ipcMain, nativeTheme, screen, shell, systemPreferences} from 'electron';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath, pathToFileURL} from 'node:url';
@@ -28,6 +28,65 @@ function handle(channel, action) {
   });
 }
 
+let quitting = false;
+app.on('before-quit', () => { quitting = true; });
+
+const transitions = new WeakMap();
+
+function animateWindow(window, opening) {
+  const active = transitions.get(window);
+  if (active) clearTimeout(active.timer);
+  const bounds = active?.bounds ?? window.getBounds();
+  const minimum = active?.minimum ?? window.getMinimumSize();
+  const from = active?.amount ?? (opening ? 1 : 0);
+  const transition = {bounds, minimum, opening, amount: from};
+  transitions.set(window, transition);
+  window.setMinimumSize(1, 1);
+  window.webContents.send('cloudvpn:zoom', bounds.width, bounds.height);
+  let start;
+
+  function frame() {
+    if (window.isDestroyed()) return;
+    const progress = start === undefined ? 0
+      : Math.min(1, (performance.now() - start) / (opening ? 240 : 190));
+    if (progress === 1) {
+      transitions.delete(window);
+      if (!opening) return window.destroy();
+      window.setBounds(bounds);
+      window.setMinimumSize(...minimum);
+      window.setOpacity(1);
+      window.webContents.send('cloudvpn:zoom-end');
+      return;
+    }
+    const eased = (1 - Math.cos(Math.PI * progress)) / 2;
+    const amount = from + ((opening ? 0 : 1) - from) * eased;
+    transition.amount = amount;
+    const scale = 1 - 0.12 * amount;
+    const width = Math.round(bounds.width * scale);
+    const height = Math.round(bounds.height * scale);
+    window.setBounds({
+      x: bounds.x + Math.round((bounds.width - width) / 2),
+      y: bounds.y + Math.round((bounds.height - height) / 2),
+      width, height
+    });
+    window.setOpacity(1 - amount * amount);
+    transition.timer = setTimeout(frame, 1000 / 60);
+  }
+  frame();
+  // Showing a native window can block. Start the clock only once it's on screen.
+  if (opening) window.show();
+  start = performance.now();
+}
+
+function animateClose(window) {
+  window.on('close', event => {
+    if (quitting || !window.isVisible() || window.isMinimized() || window.isFullScreen()
+      || systemPreferences.getAnimationSettings().prefersReducedMotion) return;
+    event.preventDefault();
+    if (transitions.get(window)?.opening !== false) animateWindow(window, false);
+  });
+}
+
 function createWindow(workArea) {
   const window = new BrowserWindow({
     title: 'CloudVPN',
@@ -46,6 +105,7 @@ function createWindow(workArea) {
       sandbox: true
     }
   });
+  if (process.platform === 'darwin') animateClose(window);
   window.webContents.setWindowOpenHandler(() => ({action: 'deny'}));
   window.webContents.on('will-navigate', event => event.preventDefault());
   window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
@@ -57,7 +117,10 @@ function resizeWindow(event, size) {
   const window = BrowserWindow.fromWebContents(event.sender);
   if (!window || window.isFullScreen() || window.isMaximized()) return;
 
-  const bounds = window.getBounds();
+  // A restored session can finish while the login window is still opening.
+  const transition = transitions.get(window);
+  if (transition && !transition.opening) return;
+  const bounds = transition?.bounds ?? window.getBounds();
   const {workArea} = screen.getDisplayMatching(bounds);
   const width = Math.min(size.width, workArea.width);
   const height = Math.min(size.height, workArea.height);
@@ -67,6 +130,11 @@ function resizeWindow(event, size) {
     bounds.x + Math.round((bounds.width - width) / 2), workArea.x + workArea.width - width));
   const y = Math.max(workArea.y, Math.min(
     bounds.y + Math.round((bounds.height - height) / 2), workArea.y + workArea.height - height));
+  if (transition) {
+    Object.assign(bounds, {x, y, width, height});
+    window.webContents.send('cloudvpn:zoom', width, height);
+    return;
+  }
   window.setBounds({x, y, width, height}, process.platform === 'darwin' && window.isVisible());
 }
 
@@ -136,7 +204,11 @@ async function openWindow(withSplash = false) {
   }
   if (!window.isDestroyed()) {
     window.webContents.send('cloudvpn:animate-window');
-    window.show();
+    if (process.platform === 'darwin' && !systemPreferences.getAnimationSettings().prefersReducedMotion) {
+      animateWindow(window, true);
+    } else {
+      window.show();
+    }
   }
 }
 
