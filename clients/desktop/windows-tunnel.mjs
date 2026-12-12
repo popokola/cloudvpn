@@ -1,0 +1,95 @@
+import {spawn} from 'node:child_process';
+import {createInterface} from 'node:readline';
+import {join} from 'node:path';
+
+export function windowsTunnel(api, launch = () => spawn(
+  join(process.resourcesPath, 'vpn', 'CloudVPNService.exe'), ['client'],
+  {windowsHide: true, stdio: ['pipe', 'pipe', 'ignore']}
+)) {
+  let relay, pending, timer, generation = 0;
+  let state = {status: 'disconnected'};
+  const unavailable = 'Service VPN inaccessible. Vérifie l’installation de CloudVPN et l’état du réseau Windows.';
+
+  function finish(next, error) {
+    clearTimeout(timer);
+    state = next;
+    if (error) pending?.reject(new Error(error));
+    else pending?.resolve(state);
+    pending = null;
+  }
+
+  function close(error) {
+    const child = relay;
+    relay = null;
+    child?.stdin.end();
+    finish({status: error ? 'unknown' : 'disconnected', error}, error);
+  }
+
+  function startRelay() {
+    const child = launch();
+    relay = child;
+    const failed = () => { if (relay === child) close(unavailable); };
+    child.on('error', failed);
+    child.on('close', failed);
+    child.stdin.on('error', failed);
+    createInterface({input: child.stdout}).on('line', line => {
+      if (relay !== child) return;
+      let message;
+      try { message = JSON.parse(line); } catch { return failed(); }
+      const {status, error} = message;
+      if (status === 'error') return finish(pending?.previous ?? state, error);
+      if (status === 'disconnected') {
+        relay = null;
+        child.stdin.end();
+        finish({status, error}, error);
+      } else if (status === 'connected' && pending?.name) {
+        finish({status, name: pending.name, destination: pending.destination});
+      } else if (status !== 'connecting') failed();
+    });
+  }
+
+  function command(profile, configuration, expires) {
+    const previous = state;
+    if (!relay) startRelay();
+    state = {status: profile ? 'connecting' : 'disconnecting', destination: profile?.destination};
+    return new Promise((resolve, reject) => {
+      pending = {resolve, reject, previous, name: profile?.name, destination: profile?.destination};
+      timer = setTimeout(() => close(unavailable), 60000);
+      relay.stdin.write(JSON.stringify({action: profile ? 'connect' : 'disconnect', configuration, expires}) + '\n');
+    });
+  }
+
+  let preparing = false;
+  return {
+    status: () => state,
+    async connect(name) {
+      if (preparing || pending) throw new Error('Une connexion est déjà en cours.');
+      preparing = true;
+      const attempt = generation;
+      try {
+        const profile = (await api.sessions()).find(p => p.name === name && p.profile && !p.busy);
+        const expires = Date.parse(profile?.expires);
+        if (!(expires > Date.now())) throw new Error('Ce VPN est indisponible ou expiré.');
+        const configuration = await api.profile(name);
+        if (generation !== attempt || expires <= Date.now()) throw new Error('Connexion annulée.');
+        return command(profile, configuration, expires);
+      } finally {
+        preparing = false;
+      }
+    },
+    async disconnect() {
+      generation++;
+      if (pending) {
+        pending.reject(new Error('Connexion annulée.'));
+        pending = null;
+        clearTimeout(timer);
+        // Closing the relay also stops a tunnel still waiting for a handshake.
+        close();
+        return state;
+      }
+      if (!relay && state.status === 'disconnected') return state;
+      return command();
+    },
+    dispose() { generation++; close(); }
+  };
+}

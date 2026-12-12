@@ -1,0 +1,54 @@
+name: CloudVPN Windows
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'clients/windows/**'
+      - 'clients/desktop/**'
+      - 'frontend/public/cloudvpn-icon.png'
+      - '.github/workflows/windows.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: clients/windows/go.mod
+          cache-dependency-path: clients/windows/go.sum
+      - run: node --test clients/desktop/windows-tunnel.test.mjs
+      - run: go test ./...
+        working-directory: clients/windows
+      - run: ./clients/windows/build.ps1
+      - name: Check installer and local service
+        shell: pwsh
+        run: |
+          $setup = Start-Process ./clients/desktop/release/CloudVPN-Setup-x64.exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          if ($setup.ExitCode) { throw 'Installation failed' }
+          $dir = "$env:ProgramFiles\CloudVPN"
+          try {
+            (Get-Service CloudVPNControl).WaitForStatus('Running', [TimeSpan]::FromSeconds(15))
+            node clients/windows/smoke.mjs
+            if ($LASTEXITCODE) { throw 'Service check failed' }
+          } finally {
+            $remove = Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT /NORESTART' -Wait -PassThru
+            if ($remove.ExitCode -or (Get-Service CloudVPNControl,'WireGuardTunnel$CloudVPN' -ErrorAction SilentlyContinue)) {
+              throw 'Uninstall failed'
+            }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CloudVPN-Windows-x64
+          path: clients/desktop/release/CloudVPN-Setup-x64.exe
+          if-no-files-found: error
+          retention-days: 14

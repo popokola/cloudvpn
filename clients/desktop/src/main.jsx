@@ -63,7 +63,63 @@ function VPNChoices({sessions, selectedName, onSelect}) {
   </fieldset>;
 }
 
+function WindowsConnection({selected}) {
+  const [state, setState] = useState({status: 'disconnected'});
+  const [pending, setPending] = useState('');
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let cancelled = false;
+    async function refresh() {
+      try {
+        const next = await client.tunnel();
+        if (!cancelled) setState(next);
+      } catch (e) {
+        if (!cancelled) setError(e.message);
+      }
+    }
+    refresh();
+    const timer = setInterval(refresh, 1000);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, []);
+
+  async function change(profile) {
+    setPending(profile ? 'Connexion à ' + profile.destination + '…' : 'Déconnexion…');
+    setError('');
+    try {
+      setState(await (profile ? client.connect(profile.name) : client.disconnect()));
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setPending('');
+    }
+  }
+
+  const active = state.status === 'connected';
+  const unknown = state.status === 'unknown';
+  const busy = pending || ['connecting', 'disconnecting'].includes(state.status);
+  const title = {connected: 'Connecté', disconnected: 'Tunnel inactif', unknown: 'État inconnu',
+    connecting: 'Connexion…', disconnecting: 'Déconnexion…'}[state.status];
+  return <>
+    <section className="connection-status" aria-label="État du tunnel">
+      <div className="connection-icon"><img src={logo} alt="" width="42" height="42"/></div>
+      <div aria-live="polite">
+        <h2><span className="status-dot" style={active && !busy ? {background: '#20a464'} : undefined}/>{pending || title}</h2>
+        <p className="muted">{active ? state.destination : selected?.destination || 'Sélectionne un profil VPN.'}</p>
+      </div>
+      <div className="vpn-actions">
+        {(active || unknown) && <button disabled={!!busy} onClick={() => change(null)}>Déconnecter</button>}
+        {!unknown && (!active || (selected && selected.name !== state.name)) &&
+          <button className="primary" disabled={!!busy || !selected} onClick={() => change(selected)}>
+            {active ? 'Passer à ' + selected.destination : 'Connecter'}
+          </button>}
+      </div>
+    </section>
+    {(error || state.error) && <p className="error" role="alert">{error || state.error}</p>}
+  </>;
+}
+
 function ConnectionStatus({selected}) {
+  if (client.tunnel) return <WindowsConnection selected={selected}/>;
   return <section className="connection-status" aria-label="État du tunnel">
     <div className="connection-icon">
       <img src={logo} alt="" width="42" height="42"/>

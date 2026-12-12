@@ -11,6 +11,11 @@ async function invoke(operation, ...args) {
 }
 
 contextBridge.exposeInMainWorld('cloudvpn', Object.freeze({
+  ...(process.platform === 'win32' && {
+    tunnel: () => invoke('tunnel'),
+    connect: name => invoke('connect', name),
+    disconnect: () => invoke('disconnect')
+  }),
   integratedTitleBar: process.platform === 'darwin',
   login: (email, password) => invoke('login', email, password),
   restoreSession: () => invoke('restore'),
