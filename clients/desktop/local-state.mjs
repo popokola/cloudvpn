@@ -25,8 +25,8 @@ const themes = ['system', 'light', 'dark'];
 
 async function runVault(operation, input) {
   if (process.platform === 'win32') {
-    if (!safeStorage.isEncryptionAvailable()) throw new Error('Stockage sécurisé Windows indisponible.');
-    return operation === 'seal' ? safeStorage.encryptString(input) : safeStorage.decryptString(input);
+    if (!await safeStorage.isAsyncEncryptionAvailable()) throw new Error('Stockage sécurisé Windows indisponible.');
+    return operation === 'seal' ? safeStorage.encryptStringAsync(input) : (await safeStorage.decryptStringAsync(input)).result;
   }
   const executable = join(process.resourcesPath, 'cloudvpn-session-vault');
   const child = spawn(executable, [operation], {stdio: ['pipe', 'pipe', 'ignore'], timeout: 5000});

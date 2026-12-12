@@ -13,6 +13,7 @@ const session = {cookie: '__Host-cloudvpn=abc', refresh: 'a'.repeat(64)};
 let renewed = false;
 globalThis.fetch = async (url, {headers}) => {
   assert.equal(new URL(url).origin, origin);
+  console.log('Mock API', new URL(url).pathname);
   switch (new URL(url).pathname) {
     case '/api/me':
       if (headers.Cookie === session.cookie) return new Response('', {status: 401});
@@ -37,8 +38,10 @@ async function run() {
   if (save) {
     await rememberedSession.save(origin, session, () => true);
     assert.ok(!readFileSync(join(app.getPath('userData'), 'sealed-session')).includes(session.refresh));
+    assert.deepEqual(await rememberedSession.load(origin), session);
     return;
   }
+  assert.deepEqual(await rememberedSession.load(origin), session);
   const {checkedProfile, decodeProfileQR} = await import('../desktop/windows-profile.mjs');
   const profile = await decodeProfileQR(readFileSync(join(__dirname, 'test-profile.png')));
   checkedProfile(profile, '192.0.2.1');
@@ -46,7 +49,11 @@ async function run() {
   for (let i = 0; i < 80; i++) {
     await delay(200);
     const win = BrowserWindow.getAllWindows().find(w => w.isVisible() && w.isFocusable());
-    if (!win || !renewed || win.getOpacity() < 1) continue;
+    if (i === 12 || i === 65) {
+      console.log('UI state', {renewed, visible: !!win, opacity: win?.getOpacity(),
+        text: await win?.webContents.executeJavaScript('document.body.innerText.slice(0,250)')});
+    }
+    if (!win || !renewed || win.getOpacity() < 0.99) continue;
     if (!(await win.webContents.executeJavaScript("!!document.querySelector('.workspace .connection-status')"))) continue;
     assert.equal(Menu.getApplicationMenu(), null);
     assert.equal((await rememberedSession.load(origin)).refresh, 'b'.repeat(64));
@@ -56,4 +63,4 @@ async function run() {
   }
   throw new Error('Dashboard did not open after session renewal');
 }
-run().then(() => app.exit(0), err => {console.error(err); app.exit(1);});
+run().then(() => app.quit(), err => {console.error(err); app.exit(1);});

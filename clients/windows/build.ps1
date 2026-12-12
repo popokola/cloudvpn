@@ -22,6 +22,8 @@ try {
   Check-Exit
   node ./node_modules/@electron/packager/bin/electron-packager.mjs . CloudVPN --platform=win32 --arch=x64 --app-version=0.1.1 --icon=release/CloudVPN.ico --out=release --overwrite --asar --ignore=^/release
   Check-Exit
+  node ../windows/icon.mjs --verify
+  Check-Exit
 } finally { Pop-Location }
 
 $vpn = New-Item -ItemType Directory -Force "$desktop/release/CloudVPN-win32-x64/resources/vpn"
