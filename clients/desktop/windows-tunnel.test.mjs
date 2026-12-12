@@ -7,12 +7,12 @@ import {CloudVPNAPI} from './api.mjs';
 import {windowsTunnel} from './windows-tunnel.mjs';
 
 const configuration = `[Interface]
-PrivateKey = ${'A'.repeat(43)}=
+PrivateKey = Z${'A'.repeat(42)}=
 Address = 10.77.0.2/32, fd77::2/128
 DNS = 1.1.1.1
 
 [Peer]
-PublicKey = ${'B'.repeat(43)}=
+PublicKey = ${'B'.repeat(42)}A=
 Endpoint = 192.0.2.1:51820
 AllowedIPs = 0.0.0.0/0, ::/0
 PersistentKeepalive = 25
@@ -168,4 +168,29 @@ test('retries a reset GET on the new network and never repeats a refresh POST', 
   assert.notEqual(calls[0], calls[1]);
   await assert.rejects(network.fetch(url, {...options, method: 'POST'}), /via le VPN.*ECONNRESET/);
   assert.equal(calls.length, 4);
+});
+
+test('waits for the entire download and validation before opening the relay', async () => {
+  const {vpn, relay, api, reply, launches} = fixture();
+  const download = Promise.withResolvers();
+  api.profile = () => download.promise;
+  const connect = vpn.connect('a');
+  assert.equal(vpn.status().status, 'checking');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(vpn.status().status, 'downloading');
+  assert.equal(launches(), 0);
+  await assert.rejects(vpn.connect('a'), /déjà/);
+  const written = once(relay.stdin, 'data');
+  download.resolve(configuration);
+  await written;
+  assert.equal(launches(), 1);
+  reply('connecting');
+  assert.equal(vpn.status().waiting, true);
+  reply('connected');
+  await connect;
+  api.profile = async () => configuration.replace('ZAAA', 'AAAA');
+  await assert.rejects(vpn.connect('b'), /clé WireGuard/);
+  assert.equal(vpn.status().name, 'a');
+  assert.equal(relay.stdin.readableLength, 0);
+  vpn.dispose();
 });

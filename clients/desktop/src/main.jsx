@@ -78,12 +78,12 @@ function WindowsConnection({selected}) {
       }
     }
     refresh();
-    const timer = setInterval(refresh, 1000);
+    const timer = setInterval(refresh, pending ? 200 : 1000);
     return () => { cancelled = true; clearInterval(timer); };
-  }, []);
+  }, [pending]);
 
   async function change(profile) {
-    setPending(profile ? 'Récupération du profil…' : 'Déconnexion…');
+    setPending(profile ? 'Vérification de l’accès…' : 'Déconnexion…');
     setError('');
     try {
       setState(await (profile ? client.connect(profile.name) : client.disconnect()));
@@ -96,15 +96,19 @@ function WindowsConnection({selected}) {
 
   const active = state.status === 'connected';
   const unknown = state.status === 'unknown';
-  const busy = pending || ['connecting', 'disconnecting'].includes(state.status);
+  const changing = ['checking', 'downloading', 'connecting', 'disconnecting'].includes(state.status);
+  const busy = pending || changing;
   const title = {connected: 'Connecté', disconnected: 'Tunnel inactif', unknown: 'État inconnu',
-    connecting: 'Connexion…', disconnecting: 'Déconnexion…'}[state.status];
+    checking: 'Vérification de l’accès…', downloading: 'Téléchargement du profil…',
+    connecting: state.waiting ? 'En attente du serveur…' : 'Activation de WireGuard…',
+    disconnecting: 'Déconnexion…'}[state.status];
   return <>
     <section className="connection-status" aria-label="État du tunnel">
       <div className="connection-icon"><img src={logo} alt="" width="42" height="42"/></div>
       <div aria-live="polite">
-        <h2><span className="status-dot" style={active && !busy ? {background: '#20a464'} : undefined}/>{state.status === 'connecting' ? 'Connexion à ' + state.destination + '…' : pending || title}</h2>
-        <p className="muted">{active ? state.destination : selected?.destination || 'Sélectionne un profil VPN.'}</p>
+        <h2><span className="status-dot" style={active && !busy ? {background: '#20a464'} : undefined}/>{changing ? title : pending || title}</h2>
+        <p className="muted">{state.status === 'connecting' ? 'Profil vérifié · ' + state.destination
+          : state.destination || selected?.destination || 'Sélectionne un profil VPN.'}</p>
       </div>
       <div className="vpn-actions">
         {(active || unknown) && <button disabled={!!busy} onClick={() => change(null)}>Déconnecter</button>}

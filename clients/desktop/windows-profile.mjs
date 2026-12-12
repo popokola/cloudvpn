@@ -1,3 +1,4 @@
+import {isIPv4} from 'node:net';
 import jsQR from 'jsqr';
 
 export async function decodeProfileQR(png) {
@@ -24,8 +25,14 @@ export function checkedProfile(text, serverIP) {
     '\\nEndpoint = ([0-9.]+):51820\\nAllowedIPs = 0\\.0\\.0\\.0/0, ::/0\\nPersistentKeepalive = 25$'
   );
   const match = pattern.exec(clean);
-  if (!match || match[2] !== serverIP) {
+  if (!match || !isIPv4(serverIP) || match[2] !== serverIP || Number(match[1]) < 2 || Number(match[1]) > 254) {
     throw new Error('Le profil reçu est incomplet ou ne correspond pas au VPS sélectionné.');
+  }
+  for (const [, value] of clean.matchAll(/^(?:Private|Public)Key = (.+)$/gm)) {
+    const bytes = Buffer.from(value, 'base64');
+    if (bytes.length !== 32 || bytes.toString('base64') !== value || bytes.every(byte => byte === 0)) {
+      throw new Error('Le profil reçu contient une clé WireGuard invalide.');
+    }
   }
   return clean + '\n';
 }

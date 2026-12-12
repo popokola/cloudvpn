@@ -35,6 +35,7 @@ globalThis.fetch = async (url, {headers}) => {
       return Response.json([{name: 'cvpn-test', destination: 'Paris', profile: 'test.conf', ip: '192.0.2.1',
         expires: new Date(Date.now() + 60000).toISOString()}]);
     case '/api/sessions/cvpn-test/config':
+      await delay(800);
       recovered = true;
       // End before the privileged relay. This runner has no live VPN account.
       return new Response('Profil de test indisponible.', {status: 409, headers: {'Content-Type': 'text/plain'}});
@@ -72,7 +73,12 @@ async function run() {
     await win.webContents.executeJavaScript("document.querySelector('.vpn input').click()");
     await delay(100);
     await win.webContents.executeJavaScript("document.querySelector('.vpn-actions button.primary').click()");
-    for (let j = 0; j < 100 && !recovered; j++) await delay(100);
+    let downloading = false;
+    for (let j = 0; j < 100 && !recovered; j++) {
+      await delay(100);
+      downloading ||= await win.webContents.executeJavaScript("document.querySelector('.connection-status h2').innerText.includes('Téléchargement')");
+    }
+    assert.ok(downloading, 'Missing download progress');
     assert.ok(recovered, 'Profile request did not recover after the network reset');
     assert.ok(await win.webContents.executeJavaScript("!!document.querySelector('.vpn input:checked')"));
     assert.equal((await rememberedSession.load(origin)).refresh, 'b'.repeat(64));
