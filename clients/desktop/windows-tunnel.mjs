@@ -6,13 +6,18 @@ import {join} from 'node:path';
 export function windowsTunnel(api, launch = () => spawn(
   join(process.resourcesPath, 'vpn', 'CloudVPNService.exe'), ['client'],
   {windowsHide: true, stdio: ['pipe', 'pipe', 'ignore']}
-)) {
+), changeRoute = () => {}) {
+  let routeVersion = 0;
   let relay, pending, timer, generation = 0;
   let state = {status: 'disconnected'};
   const unavailable = 'Service VPN inaccessible. Vérifie l’installation de CloudVPN et l’état du réseau Windows.';
 
   function finish(next, error) {
     clearTimeout(timer);
+    if (pending || state.status === 'connected') {
+      routeVersion++;
+      changeRoute(next.status === 'connected');
+    }
     state = next;
     if (error) pending?.reject(new Error(error));
     else pending?.resolve(state);
@@ -45,12 +50,15 @@ export function windowsTunnel(api, launch = () => spawn(
         finish({status, error}, error);
       } else if (status === 'connected' && pending?.name) {
         finish({status, name: pending.name, destination: pending.destination});
-      } else if (status !== 'connecting') failed();
+      } else if (status === 'connecting' && pending?.name) {
+        state = {...state, waiting: true};
+      } else failed();
     });
   }
 
   function command(profile, configuration, expires) {
     const previous = state;
+    routeVersion++;
     if (!relay) startRelay();
     state = {status: profile ? 'connecting' : 'disconnecting', destination: profile?.destination};
     return new Promise((resolve, reject) => {
@@ -60,22 +68,36 @@ export function windowsTunnel(api, launch = () => spawn(
     });
   }
 
-  let preparing = false;
+  let preparing = null;
   return {
-    status: () => state,
+    status: () => preparing ?? state,
+    async pollProfiles() {
+      if (preparing || pending) return {changing: true};
+      const version = routeVersion;
+      try {
+        const profiles = await api.sessions();
+        return version === routeVersion ? {profiles} : {changing: true};
+      } catch (error) {
+        if (error.status !== 401 && (version !== routeVersion || pending)) return {changing: true};
+        throw error;
+      }
+    },
     async connect(name) {
       if (preparing || pending) throw new Error('Une connexion est déjà en cours.');
-      preparing = true;
+      preparing = {status: 'checking'};
       const attempt = generation;
       try {
         const profile = (await api.sessions()).find(p => p.name === name && p.profile && !p.busy);
         const expires = Date.parse(profile?.expires);
         if (!(expires > Date.now())) throw new Error('Ce VPN est indisponible ou expiré.');
-        const configuration = checkedProfile(await api.profile(name, decodeProfileQR), profile.ip);
+        if (generation !== attempt) throw new Error('Connexion annulée.');
+        preparing = {status: 'downloading', destination: profile.destination};
+        const downloaded = await api.profile(name, decodeProfileQR);
+        const configuration = checkedProfile(downloaded, profile.ip);
         if (generation !== attempt || expires <= Date.now()) throw new Error('Connexion annulée.');
         return command(profile, configuration, expires);
       } finally {
-        preparing = false;
+        preparing = null;
       }
     },
     async disconnect() {
