@@ -42,7 +42,7 @@ contextBridge.exposeInMainWorld('cloudvpn', Object.freeze({
     connect: name => invoke('connect', name),
     disconnect: () => invoke('disconnect')
   }),
-  integratedTitleBar: process.platform === 'darwin',
+  integratedTitleBar: ['darwin', 'win32'].includes(process.platform),
   login: (email, password) => invoke('login', email, password),
   restoreSession: () => invoke('restore'),
   getTheme: () => invoke('get-theme'),

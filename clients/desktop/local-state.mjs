@@ -1,4 +1,4 @@
-import {app} from 'electron';
+import {app, safeStorage} from 'electron';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs';
@@ -24,6 +24,10 @@ function write(name, data) {
 const themes = ['system', 'light', 'dark'];
 
 async function runVault(operation, input) {
+  if (process.platform === 'win32') {
+    if (!safeStorage.isEncryptionAvailable()) throw new Error('Stockage sécurisé Windows indisponible.');
+    return operation === 'seal' ? safeStorage.encryptString(input) : safeStorage.decryptString(input);
+  }
   const executable = join(process.resourcesPath, 'cloudvpn-session-vault');
   const child = spawn(executable, [operation], {stdio: ['pipe', 'pipe', 'ignore'], timeout: 5000});
   const result = once(child, 'close');

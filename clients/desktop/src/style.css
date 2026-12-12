@@ -48,6 +48,8 @@ button.primary:hover:not(:disabled) {
   app-region: drag;
 }
 
+.window-drag.windows { margin: 0 142px 0 0 }
+
 .centered {
   min-height: calc(var(--window-height, 100vh) - var(--titlebar-height));
   display: grid;

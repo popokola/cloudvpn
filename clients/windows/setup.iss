@@ -1,6 +1,7 @@
 [Setup]
 AppName=CloudVPN
-AppVersion=0.1.0
+AppVersion=0.1.1
+SetupIconFile=..\desktop\release\CloudVPN.ico
 DefaultDirName={autopf}\CloudVPN
 DisableDirPage=yes
 UsePreviousAppDir=no

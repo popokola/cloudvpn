@@ -8,9 +8,19 @@ Push-Location $desktop
 try {
   npm ci --ignore-scripts --no-audit
   Check-Exit
+  node --test windows-tunnel.test.mjs
+  Check-Exit
   npm run build
   Check-Exit
-  node ./node_modules/@electron/packager/bin/electron-packager.mjs . CloudVPN --platform=win32 --arch=x64 --out=release --overwrite --asar --ignore=^/release
+  New-Item -ItemType Directory -Force release | Out-Null
+  node ../windows/icon.mjs
+  Check-Exit
+  $testData = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
+  node node_modules/electron/cli.js ../windows/desktop-smoke.cjs "--user-data-dir=$testData" --save-test-session
+  Check-Exit
+  node node_modules/electron/cli.js ../windows/desktop-smoke.cjs "--user-data-dir=$testData"
+  Check-Exit
+  node ./node_modules/@electron/packager/bin/electron-packager.mjs . CloudVPN --platform=win32 --arch=x64 --app-version=0.1.1 --icon=release/CloudVPN.ico --out=release --overwrite --asar --ignore=^/release
   Check-Exit
 } finally { Pop-Location }
 

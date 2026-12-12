@@ -68,7 +68,7 @@ export class CloudVPNAPI {
       await this.#savedSession?.save(this.#origin, session, () => this.#session === session);
     } catch (error) {
       console.error('Impossible de mettre à jour la session enregistrée.', error);
-      rememberError = 'Impossible de mémoriser la session sur ce Mac.';
+      rememberError = 'Impossible de mémoriser la session sur cet appareil.';
     }
     return {account, rememberError};
   }
@@ -133,12 +133,28 @@ export class CloudVPNAPI {
     return (await this.#get('/sessions?shared=1')).json();
   }
 
-  async profile(name) {
+  async profile(name, decodeQR) {
     if (typeof name !== 'string' || !sessionName.test(name)) {
       throw new Error('Session CloudVPN invalide.');
     }
-    const response = await this.#get('/sessions/' + name + '/config');
-    if (response.headers.get('content-type') !== 'application/octet-stream') {
+    const base = '/sessions/' + encodeURIComponent(name);
+    let response;
+    try {
+      response = await this.#get(base + '/config');
+    } catch (error) {
+      // Both routes enforce the same sessionProfile authorization on the server.
+      if (!decodeQR || error.status !== 404) throw error;
+      try {
+        const qr = await this.#get(base + '/qr');
+        if (qr.headers.get('content-type') !== 'image/png') throw new Error('QR CloudVPN invalide.');
+        return await decodeQR(Buffer.from(await qr.arrayBuffer()));
+      } catch (fallback) {
+        if (fallback.status === 401) throw fallback;
+        throw new Error('Profil indisponible (configuration HTTP 404, QR ' +
+          (fallback.status ? 'HTTP ' + fallback.status : 'illisible') + '). Actualise les profils ou vérifie ton accès.');
+      }
+    }
+    if (response.headers.get('content-type')?.split(';')[0] !== 'application/octet-stream') {
       throw new Error('Profil WireGuard invalide.');
     }
     return response.text();

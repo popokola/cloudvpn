@@ -1,4 +1,4 @@
-import {app, BrowserWindow, ipcMain, nativeTheme, screen, shell, systemPreferences} from 'electron';
+import {app, BrowserWindow, ipcMain, Menu, nativeTheme, screen, shell, systemPreferences} from 'electron';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath, pathToFileURL} from 'node:url';
@@ -10,9 +10,11 @@ const directory = fileURLToPath(new URL('.', import.meta.url));
 const page = join(directory, 'dist', 'index.html');
 const splashPage = join(directory, 'dist', 'splash.html');
 const pageURL = pathToFileURL(page).href;
+const windows = process.platform === 'win32';
+const animated = windows || process.platform === 'darwin';
 const api = new CloudVPNAPI(process.env.CLOUDVPN_API_ORIGIN,
-  process.platform === 'darwin' && app.isPackaged ? rememberedSession : undefined);
-const vpn = process.platform === 'win32'
+  windows || (process.platform === 'darwin' && app.isPackaged) ? rememberedSession : undefined);
+const vpn = windows
   ? (await import('./windows-tunnel.mjs')).windowsTunnel(api)
   : null;
 const loginSize = {width: 500, height: 400};
@@ -83,11 +85,15 @@ function animateWindow(window, opening) {
 
 function animateClose(window) {
   window.on('close', event => {
-    if (quitting || !window.isVisible() || window.isMinimized() || window.isFullScreen()
+    if (quitting || (windows && window.isMaximized()) || !window.isVisible() || window.isMinimized() || window.isFullScreen()
       || systemPreferences.getAnimationSettings().prefersReducedMotion) return;
     event.preventDefault();
     if (transitions.get(window)?.opening !== false) animateWindow(window, false);
   });
+}
+
+function titleOverlay() {
+  return {height: 34, color: '#00000000', symbolColor: nativeTheme.shouldUseDarkColors ? '#f2f2f4' : '#1d1d1f'};
 }
 
 function createWindow(workArea) {
@@ -98,7 +104,8 @@ function createWindow(workArea) {
     center: true,
     minWidth: 400,
     minHeight: 365,
-    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : windows ? 'hidden' : 'default',
+    ...(windows && {titleBarOverlay: titleOverlay()}),
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#242426' : '#f5f5f7',
     show: false,
     webPreferences: {
@@ -108,7 +115,12 @@ function createWindow(workArea) {
       sandbox: true
     }
   });
-  if (process.platform === 'darwin') animateClose(window);
+  if (windows) {
+    const update = () => window.setTitleBarOverlay(titleOverlay());
+    nativeTheme.on('updated', update);
+    window.once('closed', () => nativeTheme.off('updated', update));
+  }
+  if (animated) animateClose(window);
   window.webContents.setWindowOpenHandler(() => ({action: 'deny'}));
   window.webContents.on('will-navigate', event => event.preventDefault());
   window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
@@ -182,12 +194,12 @@ function centerInWorkArea(window, workArea) {
 }
 
 async function openWindow(withSplash = false) {
-  const display = process.platform === 'darwin'
+  const display = animated
     ? screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
     : screen.getPrimaryDisplay();
   const window = createWindow(display.workArea);
   const splash = withSplash ? createSplash() : null;
-  if (process.platform === 'darwin') {
+  if (animated) {
     centerInWorkArea(window, display.workArea);
     if (splash) centerInWorkArea(splash, display.workArea);
   }
@@ -207,7 +219,7 @@ async function openWindow(withSplash = false) {
   }
   if (!window.isDestroyed()) {
     window.webContents.send('cloudvpn:animate-window');
-    if (process.platform === 'darwin' && !systemPreferences.getAnimationSettings().prefersReducedMotion) {
+    if (animated && !systemPreferences.getAnimationSettings().prefersReducedMotion) {
       animateWindow(window, true);
     } else {
       window.show();
@@ -300,6 +312,7 @@ if (!app.requestSingleInstanceLock()) {
   */
 
   app.whenReady().then(() => {
+    if (windows) Menu.setApplicationMenu(null);
     try {
       nativeTheme.themeSource = loadTheme();
     } catch (error) {
