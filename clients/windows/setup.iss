@@ -20,6 +20,9 @@ Source: "..\desktop\release\CloudVPN-win32-x64\*"; DestDir: "{app}"; Flags: recu
 [Icons]
 Name: "{commonprograms}\CloudVPN"; Filename: "{app}\CloudVPN.exe"
 
+[Run]
+Filename: "{app}\CloudVPN.exe"; Description: "Lancer CloudVPN"; Flags: postinstall nowait skipifsilent runasoriginaluser
+
 [UninstallRun]
 Filename: "{app}\resources\vpn\CloudVPNService.exe"; Parameters: "remove"; Flags: runhidden waituntilterminated; RunOnceId: "CloudVPNRemove"
 

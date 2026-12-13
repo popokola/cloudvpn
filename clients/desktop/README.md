@@ -69,11 +69,11 @@ Déployer le backend avant les clients. La table `cloudvpn_usage` est créée au
 
 ## Publier une version desktop
 
-La [page des téléchargements](https://github.com/popokola/cloudvpn/releases/latest) reste accessible sans compte. Pour une nouvelle version, mettre à jour le numéro dans `clients/desktop/package.json` et son verrou npm avec `npm version patch --no-git-tag-version` depuis ce dossier. Après vérification et commit, créer un tag annoté sur le commit à publier. Exemple depuis la racine pour la prochaine correction après 0.1.3.
+La [page des téléchargements](https://github.com/popokola/cloudvpn/releases/latest) reste accessible sans compte. Pour une nouvelle version, mettre à jour le numéro dans `clients/desktop/package.json` et son verrou npm avec `npm version patch --no-git-tag-version` depuis ce dossier. Après vérification et commit, créer un tag annoté sur le commit à publier. Exemple depuis la racine pour la prochaine correction après 0.1.4.
 
 ```sh
-git tag -a v0.1.4 -m "CloudVPN 0.1.4"
-git push origin refs/tags/v0.1.4
+git tag -a v0.1.5 -m "CloudVPN 0.1.5"
+git push origin refs/tags/v0.1.5
 ```
 
 Le workflow CloudVPN Desktop Release vérifie la concordance du tag et de la version Electron. Il réutilise les tests Windows et contrôle la signature ad hoc et la version du paquet macOS. La publication attend les deux builds. La release contient l’installateur Windows x64, la préversion macOS 14+ Apple Silicon sans tunnel et `SHA256SUMS.txt`. Les empreintes vérifient l’intégrité des fichiers. La signature de l’éditeur reste à mettre en place avant l’installation automatique.
@@ -87,4 +87,15 @@ curl -fsS 'https://apicloudvpn.c6x.dev/api/updates?platform=windows&arch=x64'
 curl -fsS 'https://apicloudvpn.c6x.dev/api/updates?platform=macos&arch=arm64'
 ```
 
-La réponse contient `version` sans préfixe v, `platform`, `arch`, `preview`, `downloadUrl` et `sha256`. Le serveur lit la dernière release GitHub publique et conserve la réponse cinq minutes en mémoire par instance. Il renvoie HTTP 400 pour une cible inconnue et 503 si GitHub ou le paquet est indisponible. Le client devra comparer les versions et ignorer les préversions sans accord explicite. La version 0.1.3 ne lance aucune mise à jour automatique.
+La réponse contient `version` sans préfixe v, `platform`, `arch`, `preview`, `downloadUrl` et `sha256`. Le serveur lit la dernière release GitHub publique et conserve la réponse cinq minutes en mémoire par instance. Il renvoie HTTP 400 pour une cible inconnue et 503 si GitHub ou le paquet est indisponible.
+
+Le serveur limite cette route à 10 appels par minute par IP et par instance. La réponse HTTP 429 indique le délai dans `Retry-After`. Derrière un proxy, configurer `CLOUDVPN_TRUSTED_PROXIES` pour identifier les visiteurs. Prévoir aussi un filtrage en amont contre les attaques distribuées.
+
+## Mises à jour dans l’application
+
+Installer manuellement la version 0.1.4 depuis la 0.1.3. Ensuite, le client vérifie les versions au lancement, toutes les six heures et dans **Compte**. Si la route renvoie 404, il consulte directement la dernière release publique GitHub. Une limitation HTTP 429 ne déclenche aucun repli sur GitHub.
+
+Une notification permet de télécharger le paquet en arrière-plan. Le processus principal construit lui-même le lien GitHub et vérifie SHA-256 après téléchargement et avant installation. Sans signature d’éditeur, ces contrôles reposent sur la confiance accordée aux métadonnées de la release. L’installation demande toujours confirmation.
+
+- **Windows x64** — Déconnecter le VPN avant de confirmer. L’application ouvre Inno Setup et se ferme. Accepter l’élévation Windows et suivre l’assistant pour relancer CloudVPN.
+- **macOS 14+ Apple Silicon** — Conserver le nom CloudVPN.app dans un dossier accessible en écriture. La préversion sans tunnel vérifie le bundle, la version et la signature ad hoc avant l’échange atomique et le redémarrage.

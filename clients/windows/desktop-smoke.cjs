@@ -14,9 +14,14 @@ let renewed = false;
 let resetsLeft = 0;
 let recovered = false;
 globalThis.fetch = async (url, {headers}) => {
+  if (url === 'https://github.com/popokola/cloudvpn/releases/download/v99.0.0/CloudVPN-Setup-x64.exe') {
+    return new Response('test');
+  }
   assert.equal(new URL(url).origin, origin);
   console.log('Mock API', new URL(url).pathname);
   switch (new URL(url).pathname) {
+    case '/api/updates':
+      return Response.json({version: '99.0.0', platform: 'windows', arch: 'x64', preview: false, sha256: require('node:crypto').createHash('sha256').update('test').digest('hex')});
     case '/api/me':
       if (headers.Cookie === session.cookie) return new Response('', {status: 401});
       assert.equal(headers.Cookie, '__Host-cloudvpn=def');
@@ -71,6 +76,15 @@ async function run() {
     if (!(await win.webContents.executeJavaScript("!!document.querySelector('.workspace .connection-status')"))) continue;
     if (!(await win.webContents.executeJavaScript("!!document.querySelector('.vpn input')"))) continue;
     assert.equal(Menu.getApplicationMenu(), null);
+    await win.webContents.executeJavaScript("document.querySelector('.update-hint').click()");
+    await delay(300);
+    assert.ok(await win.webContents.executeJavaScript("document.querySelector('.updates').innerText.includes('99.0.0')"));
+    await win.webContents.executeJavaScript("document.querySelector('.updates button').click()");
+    for (let j = 0; j < 50; j++) {
+      if (await win.webContents.executeJavaScript("document.querySelector('.updates').innerText.includes('prête à installer')")) break;
+      await delay(100);
+    }
+    assert.ok(await win.webContents.executeJavaScript("document.querySelector('.updates').innerText.includes('prête à installer')"));
     await win.webContents.executeJavaScript("document.querySelectorAll('nav button')[1].click()");
     await delay(500);
     assert.equal(await win.webContents.executeJavaScript("document.querySelector('.transfer-row strong').textContent"), '2 Mo');

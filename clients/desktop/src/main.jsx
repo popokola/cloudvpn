@@ -1,3 +1,4 @@
+import {UpdateHint, UpdatePanel, useUpdates} from './Updates.jsx';
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import logo from '../../../frontend/public/cloudvpn-icon.png';
@@ -203,7 +204,7 @@ function Appearance() {
   </section>;
 }
 
-function Dashboard({account, rememberError, onLogout}) {
+function Dashboard({account, rememberError, onLogout, updates}) {
   const [view, setView] = useState('vpn');
   const [sessions, setSessions] = useState(null);
   const [sessionsError, setSessionsError] = useState('');
@@ -283,6 +284,7 @@ function Dashboard({account, rememberError, onLogout}) {
           <span className="account-initial" aria-hidden="true">{initial}</span>Compte
         </button>
       </nav>
+      {view !== 'account' && <UpdateHint state={updates} onClick={() => setView('account')}/>}
     </aside>
     {view === 'vpn' ? <main className="workspace-main">
       <header className="workspace-heading">
@@ -312,6 +314,7 @@ function Dashboard({account, rememberError, onLogout}) {
         <div><h2>Compte CloudVPN</h2><p className="muted">{account.email}</p></div>
       </section>
       <Appearance/>
+      <UpdatePanel state={updates}/>
       <button className="logout" disabled={loggingOut} onClick={logout}>
         {loggingOut ? 'Déconnexion…' : 'Se déconnecter'}
       </button>
@@ -321,6 +324,8 @@ function Dashboard({account, rememberError, onLogout}) {
 }
 
 function App() {
+  const updates = useUpdates();
+  const [showUpdates, setShowUpdates] = useState(false);
   const [account, setAccount] = useState(null);
   const [restoring, setRestoring] = useState(true);
   const [restoreError, setRestoreError] = useState(false);
@@ -347,14 +352,19 @@ function App() {
   return <>
     {client.integratedTitleBar && <div className={client.tunnel ? 'window-drag windows' : 'window-drag'} aria-hidden="true"/>}
     {restoring ? <main className="centered muted" role="status">Vérification de la session…</main>
-      : account ? <Dashboard account={account} rememberError={rememberError} onLogout={onLogout}/>
-      : <Login notice={restoreError ? 'Impossible de restaurer la session enregistrée.' : notice}
+      : account ? <Dashboard updates={updates} account={account} rememberError={rememberError} onLogout={onLogout}/>
+      : showUpdates ? <main className="centered"><div>
+        <UpdatePanel state={updates}/>
+        <button className="logout" onClick={() => setShowUpdates(false)}>Retour à la connexion</button>
+      </div></main>
+      : <><Login notice={restoreError ? 'Impossible de restaurer la session enregistrée.' : notice}
         onRetrySession={restoreError ? restore : undefined}
         onLogin={({account, rememberError}) => {
           setAccount(account);
           setRememberError(rememberError);
           setRestoreError(false);
-        }}/>}
+        }}/>
+        <div className="login-update"><UpdateHint state={updates} onClick={() => setShowUpdates(true)}/></div></>}
   </>;
 }
 

@@ -9,7 +9,7 @@ try {
   $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
   npm ci --ignore-scripts --no-audit
   Check-Exit
-  node --test windows-tunnel.test.mjs usage.test.mjs
+  node --test windows-tunnel.test.mjs usage.test.mjs updates.test.mjs
   Check-Exit
   npm run build
   Check-Exit

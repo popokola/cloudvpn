@@ -1,3 +1,4 @@
+import {setupUpdates} from './update-controller.mjs';
 import {app, BrowserWindow, ipcMain, Menu, nativeTheme, screen, shell, systemPreferences} from 'electron';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -234,6 +235,7 @@ async function openWindow(withSplash = false) {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
+  const installing = setupUpdates(handle, vpn);
   function track(account) {
     usage?.save();
     usage = account ? new Usage(app.getPath('userData'), process.env.CLOUDVPN_API_ORIGIN, account, api, windows) : null;
@@ -276,7 +278,10 @@ if (!app.requestSingleInstanceLock()) {
   });
   if (vpn) {
     handle('cloudvpn:tunnel', () => vpn.status());
-    handle('cloudvpn:connect', (_, name) => vpn.connect(name));
+    handle('cloudvpn:connect', (_, name) => {
+      if (installing()) throw new Error('Installation en cours.');
+      return vpn.connect(name);
+    });
     handle('cloudvpn:disconnect', async () => {
       const state = await vpn.disconnect();
       usage?.sample(null);

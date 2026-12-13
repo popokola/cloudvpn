@@ -42,6 +42,15 @@ contextBridge.exposeInMainWorld('cloudvpn', Object.freeze({
     connect: name => invoke('connect', name),
     disconnect: () => invoke('disconnect')
   }),
+  updateState: () => invoke('update-state'),
+  checkUpdate: () => invoke('update-check'),
+  downloadUpdate: () => invoke('update-download'),
+  installUpdate: () => invoke('update-install'),
+  onUpdate: callback => {
+    const listener = (_, state) => callback(state);
+    ipcRenderer.on('cloudvpn:update-state', listener);
+    return () => ipcRenderer.removeListener('cloudvpn:update-state', listener);
+  },
   integratedTitleBar: ['darwin', 'win32'].includes(process.platform),
   login: (email, password) => invoke('login', email, password),
   restoreSession: () => invoke('restore'),
