@@ -1,0 +1,82 @@
+name: CloudVPN Desktop Release
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check desktop version
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$GITHUB_REF_NAME" = "v$(node -p "require('./clients/desktop/package.json').version")"
+
+  windows:
+    needs: version
+    uses: ./.github/workflows/windows.yml
+
+  mac:
+    needs: version
+    runs-on: macos-15
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: clients/desktop
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts --no-audit
+      - run: npm run package:mac
+      - run: node mac-update-smoke.mjs
+      - name: Check and archive Apple Silicon preview
+        run: |
+          app=release/CloudVPN-darwin-arm64/CloudVPN.app
+          codesign --verify --deep --strict "$app"
+          test "v$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$GITHUB_REF_NAME"
+          ditto -c -k --keepParent "$app" CloudVPN-macOS-arm64-preview.zip
+      - uses: actions/upload-artifact@v6
+        with:
+          name: CloudVPN-macOS-arm64
+          path: clients/desktop/CloudVPN-macOS-arm64-preview.zip
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: CloudVPN-*
+          merge-multiple: true
+      - name: Publish desktop packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          files=(CloudVPN-Setup-x64.exe CloudVPN-macOS-arm64-preview.zip)
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          cat > notes.md <<'NOTES'
+          **Mises à jour intégrées** — Depuis la 0.1.3, installez cette version manuellement. À partir de la 0.1.4, ouvrez Compte pour rechercher, télécharger et installer les versions suivantes. La recherche se fait aussi au démarrage puis toutes les six heures.
+
+          **Windows x64** — Téléchargez CloudVPN-Setup-x64.exe. Installateur non signé, droits administrateur requis. Fermez CloudVPN avant la mise à jour.
+
+          **macOS 14+ Apple Silicon — PRÉVERSION SANS TUNNEL VPN** — CloudVPN-macOS-arm64-preview.zip permet de tester l’interface uniquement. Aucune connexion VPN ni protection du trafic. Signature ad hoc, application non notarisée, ouverture susceptible d’être bloquée par macOS.
+
+          SHA256SUMS.txt contient les empreintes des deux fichiers.
+          NOTES
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "CloudVPN $GITHUB_REF_NAME — Windows x64 et macOS (préversion)" \
+            --notes-file notes.md "${files[@]}" SHA256SUMS.txt

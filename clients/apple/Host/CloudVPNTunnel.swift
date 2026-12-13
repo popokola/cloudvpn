@@ -1,4 +1,3 @@
-import CoreServices
 import Foundation
 import NetworkExtension
 
@@ -15,15 +14,14 @@ private struct Result: Encodable {
 }
 
 private enum TunnelError: LocalizedError {
-    case command, profile, registration(OSStatus), session, busy, start, timeout
+    case command, profile, session, busy, start, timeout
 
     var errorDescription: String? {
         switch self {
         case .command: "Commande VPN invalide."
         case .profile: "Profil CloudVPN invalide."
-        case .registration(let code): "macOS n’a pas enregistré le module VPN (\(code))."
         case .session: "La session Network Extension est indisponible."
-        case .busy: "Déconnecte le tunnel CloudVPN avant d’en ouvrir un autre."
+        case .busy: "Déconnecte le tunnel CloudVPN avant cette opération."
         case .start: "macOS n’a pas pu établir le tunnel. Vérifie l’autorisation VPN et la signature."
         case .timeout: "macOS n’a pas confirmé le changement d’état du tunnel à temps."
         }
@@ -49,16 +47,19 @@ struct CloudVPNTunnel {
 
     @MainActor
     private static func perform(_ command: String?) async throws -> Result {
-        if command == "connect" {
-            let code = LSRegisterURL(Bundle.main.bundleURL as CFURL, true)
-            guard code == noErr else { throw TunnelError.registration(code) }
-        }
         let installed = try await NETunnelProviderManager.loadAllFromPreferences().first {
             ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == providerID
         }
         switch command {
         case "status":
             return result(for: installed)
+        case "activate", "deactivate":
+            if let manager = installed, manager.connection.status != .disconnected && manager.connection.status != .invalid {
+                throw TunnelError.busy
+            }
+            let activate = command == "activate"
+            try await SystemExtension.change(providerID, activate: activate)
+            return Result(status: activate ? "activated" : "deactivated")
         case "connect":
             let data = try FileHandle.standardInput.readToEnd() ?? Data()
             let request = try JSONDecoder().decode(StartRequest.self, from: data)
@@ -71,6 +72,8 @@ struct CloudVPNTunnel {
             guard manager.connection.status == .disconnected || manager.connection.status == .invalid else {
                 throw TunnelError.busy
             }
+            try await SystemExtension.change(providerID, activate: true)
+            guard Date(timeIntervalSince1970: request.expires) > Date() else { throw TunnelError.profile }
             let profile = NETunnelProviderProtocol()
             profile.providerBundleIdentifier = providerID
             profile.serverAddress = "CloudVPN"

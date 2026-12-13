@@ -2,14 +2,14 @@ import {existsSync} from 'node:fs';
 import {spawn} from 'node:child_process';
 import {join} from 'node:path';
 
-export function makeTunnel({platform, resourcesPath, projectPath, packaged}) {
-  const bundleDir = packaged
-    ? resourcesPath
-    : join(projectPath, '..', 'apple', 'build', 'Build', 'Products', 'Release');
-  const executable = join(bundleDir, 'CloudVPNTunnel.app', 'Contents', 'MacOS', 'CloudVPNTunnel');
+// The signed host owns the system extension and lives in Applications.
+export function makeTunnel({platform}) {
+  const contents = '/Applications/CloudVPNTunnel.app/Contents';
+  const executable = join(contents, 'MacOS', 'CloudVPNTunnel');
+  const extension = join(contents, 'Library/SystemExtensions/dev.c6x.cloudvpn.tunnelhost.packet-tunnel.systemextension');
 
   function available() {
-    return platform === 'darwin' && existsSync(executable);
+    return platform === 'darwin' && existsSync(executable) && existsSync(extension);
   }
 
   function run(action, input) {
@@ -17,7 +17,9 @@ export function makeTunnel({platform, resourcesPath, projectPath, packaged}) {
       return Promise.reject(new Error('Le module VPN signé pour ce système est indisponible.'));
     }
     return new Promise((resolve, reject) => {
-      const process = spawn(executable, [action], {stdio: ['pipe', 'pipe', 'ignore'], timeout: 45000});
+      // Allow the native approval dialog (120 s) and the tunnel handshake (30 s).
+      const timeout = ['activate', 'deactivate', 'connect'].includes(action) ? 165000 : 45000;
+      const process = spawn(executable, [action], {stdio: ['pipe', 'pipe', 'ignore'], timeout});
       let output = '';
       process.stdout.setEncoding('utf8');
       process.stdout.on('data', chunk => {
@@ -45,6 +47,8 @@ export function makeTunnel({platform, resourcesPath, projectPath, packaged}) {
   }
 
   return {
+    activate: () => run('activate'),
+    deactivate: () => run('deactivate'),
     status: () => available() ? run('status') : Promise.resolve({status: 'unavailable', available: false}),
     connect: (name, configuration, expires) => run('connect', {name, configuration, expires}),
     disconnect: () => available() ? run('disconnect') : Promise.resolve({status: 'unavailable', available: false})

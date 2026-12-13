@@ -361,3 +361,20 @@ button.primary:hover:not(:disabled) {
   white-space: nowrap;
 }
 .vpn-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-inline-start: auto }
+
+.update-hint {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: light-dark(#174da6, #a4caff);
+  background: light-dark(#e4efff, #253955);
+  border: 0;
+}
+.update-hint svg { flex-shrink: 0 }
+.login-update { position: fixed; bottom: 8px; left: 50%; transform: translateX(-50%) }
+.updates progress { max-width: 100% }
+.centered .updates { background: var(--surface); border-color: var(--separator) }

@@ -26,24 +26,31 @@ pnpm run package:mac
 
 L’application est générée dans `release/CloudVPN-darwin-arm64/CloudVPN.app`. Ce build destiné au développement local utilise une signature ad hoc et désactive le Hardened Runtime pour permettre à macOS de charger le framework Electron sans identifiant d’équipe Apple. La connexion au tunnel est suspendue.
 
-## Reprendre le développement du tunnel macOS
+## Tunnel natif macOS
 
-Les sources de l’extension restent dans `clients/apple/`. Pour compiler ce module séparément, utilise macOS 14 ou plus récent, Xcode, XcodeGen, Go et une équipe inscrite à l’Apple Developer Program avec la capacité Network Extensions.
+Le projet XcodeGen dans `clients/apple` produit une application hôte `CloudVPNTunnel.app`. Elle contient le fournisseur WireGuardKit dans `Contents/Library/SystemExtensions/dev.c6x.cloudvpn.tunnelhost.packet-tunnel.systemextension`. La préversion Electron publique reste indépendante de cet hôte et son tunnel est désactivé.
 
-Depuis la racine du dépôt.
+### Vérification sans compte Apple
 
-```sh
-bash clients/apple/prepare.sh
-open clients/apple/CloudVPNTunnel.xcodeproj
-```
-
-Dans **Signing & Capabilities** de Xcode, sélectionne la même équipe pour `CloudVPNTunnel` et `PacketTunnel`. Si tu changes les identifiants de bundle, reporte celui de l’extension dans `providerID` de `clients/apple/Host/CloudVPNTunnel.swift`. Tu peux aussi passer l’identifiant de l’équipe avec la variable `CLOUDVPN_APPLE_TEAM` lors de la compilation.
+Avec macOS 14 ou plus récent sur Apple Silicon, Xcode, XcodeGen et Go dans le PATH, exécuter depuis la racine du dépôt.
 
 ```sh
-bash clients/apple/build-native.sh
+bash clients/apple/build-native.sh --check
 ```
 
-Les gestionnaires Electron du tunnel sont conservés en commentaire dans `main.mjs`.
+Le script prépare WireGuardKit et génère le projet si nécessaire. Il compile dans `clients/apple/build/unsigned` et vérifie le dossier d’intégration, les exécutables, la version, le service Mach et la classe du fournisseur. Ce contrôle ne demande aucune activation à macOS. Relancer `bash clients/apple/prepare.sh` après ajout de fichiers Swift pour régénérer le projet.
+
+### Développement signé
+
+Sélectionner la même équipe dans les deux cibles de `clients/apple/CloudVPNTunnel.xcodeproj` ou définir `CLOUDVPN_APPLE_TEAM`. Vérifier les profils Network Extensions, la capacité System Extension de l’hôte et le groupe d’applications de l’extension. Puis exécuter `bash clients/apple/build-native.sh`. Le résultat signé est attendu dans `clients/apple/build/Build/Products/Release`.
+
+L’intégration prévue utilise un hôte signé dans `/Applications/CloudVPNTunnel.app`. L’hôte accepte les commandes `activate`, `deactivate`, `status`, `connect` et `disconnect`. La première connexion soumet une demande d’activation à macOS et attend au plus deux minutes pour l’autorisation. Le profil passe par l’entrée standard. Une déconnexion conserve l’extension installée. Les commandes de modification exigent un tunnel inactif.
+
+### Avant distribution directe
+
+- Pour les profils Developer ID, régler `CLOUDVPN_NETWORK_CAPABILITY` sur `packet-tunnel-provider-systemextension` dans les deux cibles. Le projet utilise `packet-tunnel-provider` pour Apple Development. Vérifier les droits effectifs des deux signatures et la notarisation.
+- Incrémenter `MARKETING_VERSION` ou, pour une même version, `CURRENT_PROJECT_VERSION` pour permettre le remplacement. Tester l’autorisation, le refus, la mise à niveau et la désactivation sur un Mac avec profils valides.
+- Prévoir l’installation et la mise à jour de l’hôte avec Electron. Vérifier la signature et l’équipe de l’hôte avant de lui transmettre un profil. Réactiver ensuite les gestionnaires macOS dans `main.mjs` et `preload.cjs` et tester la connexion réelle, l’expiration et la déconnexion.
 
 ## Windows x64
 
@@ -66,3 +73,36 @@ Les deux applications affichent les totaux du compte par jour, mois et année. L
 Le client conserve un fichier de compteurs par compte dans son dossier de données. Chaque minute, il envoie les tranches modifiées à `POST /api/me/usage` avec un identifiant aléatoire propre à l’installation et au compte. Aucun site consulté, nom de VPS, clé ou adresse IP ne figure dans ces mesures. Le serveur conserve le maximum par compteur et par tranche pour tolérer les reprises. `GET /api/me/usage` renvoie les agrégats du compte authentifié. Le client exclut sa propre installation via `except` pour ajouter ses compteurs locaux en temps réel.
 
 Déployer le backend avant les clients. La table `cloudvpn_usage` est créée au démarrage de l’API Turso. En mode fichier, les données sont incluses dans `dashboard.json`. La fenêtre consultable est de 400 jours. Les anciennes mesures sont purgées lors des mises à jour du compte concerné. Sans accès à l’API, les mesures locales restent en attente de synchronisation.
+
+## Publier une version desktop
+
+La [page des téléchargements](https://github.com/popokola/cloudvpn/releases/latest) reste accessible sans compte. Pour une nouvelle version, mettre à jour le numéro dans `clients/desktop/package.json` et son verrou npm avec `npm version patch --no-git-tag-version` depuis ce dossier. Après vérification et commit, créer un tag annoté sur le commit à publier. Exemple depuis la racine pour la prochaine correction après 0.1.4.
+
+```sh
+git tag -a v0.1.5 -m "CloudVPN 0.1.5"
+git push origin refs/tags/v0.1.5
+```
+
+Le workflow CloudVPN Desktop Release vérifie la concordance du tag et de la version Electron. Il réutilise les tests Windows et contrôle la signature ad hoc et la version du paquet macOS. La publication attend les deux builds. La release contient l’installateur Windows x64, la préversion macOS 14+ Apple Silicon sans tunnel et `SHA256SUMS.txt`. Les empreintes vérifient l’intégrité des fichiers. La signature de l’éditeur reste à mettre en place avant l’installation automatique.
+
+## Consulter la dernière version
+
+Après déploiement du backend, ces requêtes publiques renvoient les métadonnées du paquet correspondant.
+
+```sh
+curl -fsS 'https://apicloudvpn.c6x.dev/api/updates?platform=windows&arch=x64'
+curl -fsS 'https://apicloudvpn.c6x.dev/api/updates?platform=macos&arch=arm64'
+```
+
+La réponse contient `version` sans préfixe v, `platform`, `arch`, `preview`, `downloadUrl` et `sha256`. Le serveur lit la dernière release GitHub publique et conserve la réponse cinq minutes en mémoire par instance. Il renvoie HTTP 400 pour une cible inconnue et 503 si GitHub ou le paquet est indisponible.
+
+Le serveur limite cette route à 10 appels par minute par IP et par instance. La réponse HTTP 429 indique le délai dans `Retry-After`. Derrière un proxy, configurer `CLOUDVPN_TRUSTED_PROXIES` pour identifier les visiteurs. Prévoir aussi un filtrage en amont contre les attaques distribuées.
+
+## Mises à jour dans l’application
+
+Installer manuellement la version 0.1.4 depuis la 0.1.3. Ensuite, le client vérifie les versions au lancement, toutes les six heures et dans **Compte**. Si la route renvoie 404, il consulte directement la dernière release publique GitHub. Une limitation HTTP 429 ne déclenche aucun repli sur GitHub.
+
+Une notification permet de télécharger le paquet en arrière-plan. Le processus principal construit lui-même le lien GitHub et vérifie SHA-256 après téléchargement et avant installation. Sans signature d’éditeur, ces contrôles reposent sur la confiance accordée aux métadonnées de la release. L’installation demande toujours confirmation.
+
+- **Windows x64** — Déconnecter le VPN avant de confirmer. L’application ouvre Inno Setup et se ferme. Accepter l’élévation Windows et suivre l’assistant pour relancer CloudVPN.
+- **macOS 14+ Apple Silicon** — Conserver le nom CloudVPN.app dans un dossier accessible en écriture. La préversion sans tunnel vérifie le bundle, la version et la signature ad hoc avant l’échange atomique et le redémarrage.

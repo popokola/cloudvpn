@@ -4,6 +4,8 @@ CloudVPN est un tableau de bord multi-utilisateur pour créer des VPS WireGuard 
 
 ## Client desktop
 
+[Télécharger CloudVPN sur GitHub Releases](https://github.com/popokola/cloudvpn/releases/latest). Choisis `CloudVPN-Setup-x64.exe` pour Windows x64 (installateur non signé). Sur Mac Apple Silicon, la préversion permet uniquement de tester l’interface. **Aucun trafic ne passe par un VPN sur cette préversion macOS.**
+
 Le [client Electron](clients/desktop/README.md) utilise l’API CloudVPN. Son module VPN macOS et le projet Xcode se trouvent dans `clients/apple/`.
 
 ## Client mobile

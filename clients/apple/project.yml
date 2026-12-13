@@ -8,7 +8,9 @@ packages:
 settings:
   base:
     SWIFT_VERSION: '5.0'
-    MARKETING_VERSION: '0.1.0'
+    MARKETING_VERSION: '0.1.4'
+    CLOUDVPN_NETWORK_CAPABILITY: packet-tunnel-provider
+    CLOUDVPN_PROVIDER_ID: dev.c6x.cloudvpn.tunnelhost.packet-tunnel
     CURRENT_PROJECT_VERSION: '1'
     CODE_SIGN_STYLE: Automatic
     CODE_SIGN_IDENTITY: Apple Development
@@ -27,33 +29,44 @@ targets:
     entitlements:
       path: Host/CloudVPNTunnel.entitlements
       properties:
+        com.apple.developer.system-extension.install: true
         com.apple.developer.networking.networkextension:
-          - packet-tunnel-provider
+          - $(CLOUDVPN_NETWORK_CAPABILITY)
     dependencies:
       - target: PacketTunnel
         embed: true
+        link: false
   PacketTunnel:
-    type: app-extension
+    type: system-extension
     platform: macOS
     sources:
       - Tunnel
     info:
       path: Tunnel/Info.plist
       properties:
-        NSExtension:
-          NSExtensionPointIdentifier: com.apple.networkextension.packet-tunnel
-          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).PacketTunnelProvider
+        CFBundlePackageType: $(PRODUCT_BUNDLE_PACKAGE_TYPE)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        NSSystemExtensionUsageDescription: CloudVPN utilise cette extension pour établir le tunnel VPN WireGuard.
+        NetworkExtension:
+          NEMachServiceName: $(TeamIdentifierPrefix)dev.c6x.cloudvpn.network.PacketTunnel
+          NEProviderClasses:
+            com.apple.networkextension.packet-tunnel: $(PRODUCT_MODULE_NAME).PacketTunnelProvider
     entitlements:
       path: Tunnel/PacketTunnel.entitlements
       properties:
+        com.apple.security.application-groups:
+          - $(TeamIdentifierPrefix)dev.c6x.cloudvpn.network
         com.apple.security.app-sandbox: true
         com.apple.security.network.client: true
         com.apple.developer.networking.networkextension:
-          - packet-tunnel-provider
+          - $(CLOUDVPN_NETWORK_CAPABILITY)
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.c6x.cloudvpn.tunnelhost.packet-tunnel
-        APPLICATION_EXTENSION_API_ONLY: YES
+        PRODUCT_BUNDLE_IDENTIFIER: $(CLOUDVPN_PROVIDER_ID)
+        PRODUCT_NAME: $(CLOUDVPN_PROVIDER_ID)
+        PRODUCT_MODULE_NAME: PacketTunnel
+        SKIP_INSTALL: YES
         ENABLE_HARDENED_RUNTIME: YES
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         LIBRARY_SEARCH_PATHS: $(BUILT_PRODUCTS_DIR)

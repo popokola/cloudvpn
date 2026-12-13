@@ -5,12 +5,19 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 
 const temporary = mkdtempSync(join(tmpdir(), 'cloudvpn-vault-'));
+const swap = join(temporary, 'cloudvpn-swap');
 const vault = join(temporary, 'cloudvpn-session-vault');
 try {
   execFileSync('xcrun', [
     'swiftc', '-O', '-target', 'arm64-apple-macosx14.0',
     '-module-cache-path', join(temporary, 'module-cache'),
     join(import.meta.dirname, 'session-vault.swift'), '-o', vault
+  ], {stdio: 'inherit'});
+
+  execFileSync('xcrun', [
+    'swiftc', '-O', '-target', 'arm64-apple-macosx14.0',
+    '-module-cache-path', join(temporary, 'module-cache'),
+    join(import.meta.dirname, 'swap-app.swift'), '-o', swap
   ], {stdio: 'inherit'});
 
   await packager({
@@ -22,7 +29,8 @@ try {
     out: 'release',
     overwrite: true,
     asar: true,
-    extraResource: [vault],
+    extraResource: [vault, swap],
+    ignore: /^\/release(\/|$)/,
     electronZipDir: process.env.CLOUDVPN_ELECTRON_ZIP_DIR,
     osxSign: {
       identity: '-',

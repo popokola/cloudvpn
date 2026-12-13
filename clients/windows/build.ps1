@@ -6,9 +6,10 @@ function Check-Exit {
 $desktop = Resolve-Path ../desktop
 Push-Location $desktop
 try {
+  $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
   npm ci --ignore-scripts --no-audit
   Check-Exit
-  node --test windows-tunnel.test.mjs usage.test.mjs
+  node --test windows-tunnel.test.mjs usage.test.mjs updates.test.mjs
   Check-Exit
   npm run build
   Check-Exit
@@ -20,7 +21,7 @@ try {
   Check-Exit
   node node_modules/electron/cli.js ../windows/desktop-smoke.cjs "--user-data-dir=$testData"
   Check-Exit
-  node ./node_modules/@electron/packager/bin/electron-packager.mjs . CloudVPN --platform=win32 --arch=x64 --app-version=0.1.4 --icon=release/CloudVPN.ico --out=release --overwrite --asar --ignore=^/release
+  node ./node_modules/@electron/packager/bin/electron-packager.mjs . CloudVPN --platform=win32 --arch=x64 --app-version=$version --icon=release/CloudVPN.ico --out=release --overwrite --asar --ignore=^/release
   Check-Exit
   node ../windows/icon.mjs --verify
   Check-Exit
@@ -45,5 +46,5 @@ foreach ($module in $modules) {
   if ($license) { Copy-Item $license.FullName "$vpn/$(Split-Path $module -Leaf)-LICENSE.txt" }
 }
 Copy-Item "$(go env GOROOT)/LICENSE" "$vpn/Go-LICENSE.txt"
-& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" setup.iss
+& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DDesktopVersion=$version" setup.iss
 Check-Exit
