@@ -317,12 +317,7 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   /* Intégration suspendue en attendant la signature de l’extension Network Extension.
-  const tunnel = makeTunnel({
-    platform: process.platform,
-    resourcesPath: process.resourcesPath,
-    projectPath: directory,
-    packaged: app.isPackaged
-  });
+  const tunnel = makeTunnel({platform: process.platform});
   let changingTunnel = false;
   async function changeTunnel(action) {
     if (changingTunnel) throw new Error('Le changement de connexion est déjà en cours.');

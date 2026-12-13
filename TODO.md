@@ -11,7 +11,9 @@
 - [x] Ouvrir Inno Setup sous Windows et remplacer atomiquement la préversion sous macOS.
 - [ ] Windows — signer l’installateur et vérifier l’identité de l’éditeur et l’intégrité du téléchargement avant toute élévation.
 - [ ] Windows — tester la migration des services, la conservation de la session et la reprise après échec.
-- [ ] macOS — après activation Apple Developer, préparer la System Extension pour distribution directe, tester le tunnel, signer avec Developer ID et notariser. Actualiser le nom du paquet, le statut de préversion, les tests et les notes de publication.
+- [x] macOS — migrer le fournisseur WireGuardKit vers une System Extension et vérifier le bundle avec `build-native.sh --check`.
+- [ ] macOS — après activation Apple Developer, vérifier profils, droits et approbation système. Tester le tunnel, le remplacement et la désactivation. Signer avec Developer ID et notariser.
+- [ ] macOS — intégrer l’hôte signé dans la distribution, contrôler son identité avant envoi du profil, puis réactiver le tunnel dans Electron. Actualiser le nom du paquet, le statut de préversion, les tests et les notes de publication.
 - [ ] macOS — intégrer et tester les mises à jour signées de l’application et de son extension.
 - [ ] Prévoir le retour à une version fonctionnelle, les canaux stable et bêta, les déploiements progressifs et la gestion des versions minimales depuis le dashboard.
 

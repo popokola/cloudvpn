@@ -26,24 +26,31 @@ pnpm run package:mac
 
 L’application est générée dans `release/CloudVPN-darwin-arm64/CloudVPN.app`. Ce build destiné au développement local utilise une signature ad hoc et désactive le Hardened Runtime pour permettre à macOS de charger le framework Electron sans identifiant d’équipe Apple. La connexion au tunnel est suspendue.
 
-## Reprendre le développement du tunnel macOS
+## Tunnel natif macOS
 
-Les sources de l’extension restent dans `clients/apple/`. Pour compiler ce module séparément, utilise macOS 14 ou plus récent, Xcode, XcodeGen, Go et une équipe inscrite à l’Apple Developer Program avec la capacité Network Extensions.
+Le projet XcodeGen dans `clients/apple` produit une application hôte `CloudVPNTunnel.app`. Elle contient le fournisseur WireGuardKit dans `Contents/Library/SystemExtensions/dev.c6x.cloudvpn.tunnelhost.packet-tunnel.systemextension`. La préversion Electron publique reste indépendante de cet hôte et son tunnel est désactivé.
 
-Depuis la racine du dépôt.
+### Vérification sans compte Apple
 
-```sh
-bash clients/apple/prepare.sh
-open clients/apple/CloudVPNTunnel.xcodeproj
-```
-
-Dans **Signing & Capabilities** de Xcode, sélectionne la même équipe pour `CloudVPNTunnel` et `PacketTunnel`. Si tu changes les identifiants de bundle, reporte celui de l’extension dans `providerID` de `clients/apple/Host/CloudVPNTunnel.swift`. Tu peux aussi passer l’identifiant de l’équipe avec la variable `CLOUDVPN_APPLE_TEAM` lors de la compilation.
+Avec macOS 14 ou plus récent sur Apple Silicon, Xcode, XcodeGen et Go dans le PATH, exécuter depuis la racine du dépôt.
 
 ```sh
-bash clients/apple/build-native.sh
+bash clients/apple/build-native.sh --check
 ```
 
-Les gestionnaires Electron du tunnel sont conservés en commentaire dans `main.mjs`.
+Le script prépare WireGuardKit et génère le projet si nécessaire. Il compile dans `clients/apple/build/unsigned` et vérifie le dossier d’intégration, les exécutables, la version, le service Mach et la classe du fournisseur. Ce contrôle ne demande aucune activation à macOS. Relancer `bash clients/apple/prepare.sh` après ajout de fichiers Swift pour régénérer le projet.
+
+### Développement signé
+
+Sélectionner la même équipe dans les deux cibles de `clients/apple/CloudVPNTunnel.xcodeproj` ou définir `CLOUDVPN_APPLE_TEAM`. Vérifier les profils Network Extensions, la capacité System Extension de l’hôte et le groupe d’applications de l’extension. Puis exécuter `bash clients/apple/build-native.sh`. Le résultat signé est attendu dans `clients/apple/build/Build/Products/Release`.
+
+L’intégration prévue utilise un hôte signé dans `/Applications/CloudVPNTunnel.app`. L’hôte accepte les commandes `activate`, `deactivate`, `status`, `connect` et `disconnect`. La première connexion soumet une demande d’activation à macOS et attend au plus deux minutes pour l’autorisation. Le profil passe par l’entrée standard. Une déconnexion conserve l’extension installée. Les commandes de modification exigent un tunnel inactif.
+
+### Avant distribution directe
+
+- Pour les profils Developer ID, régler `CLOUDVPN_NETWORK_CAPABILITY` sur `packet-tunnel-provider-systemextension` dans les deux cibles. Le projet utilise `packet-tunnel-provider` pour Apple Development. Vérifier les droits effectifs des deux signatures et la notarisation.
+- Incrémenter `MARKETING_VERSION` ou, pour une même version, `CURRENT_PROJECT_VERSION` pour permettre le remplacement. Tester l’autorisation, le refus, la mise à niveau et la désactivation sur un Mac avec profils valides.
+- Prévoir l’installation et la mise à jour de l’hôte avec Electron. Vérifier la signature et l’équipe de l’hôte avant de lui transmettre un profil. Réactiver ensuite les gestionnaires macOS dans `main.mjs` et `preload.cjs` et tester la connexion réelle, l’expiration et la déconnexion.
 
 ## Windows x64
 
