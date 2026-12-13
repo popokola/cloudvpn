@@ -42,7 +42,7 @@ function Coverage({totals}) {
     <strong className="usage-value">{totals.observed ? duration(totals.protected) : '—'}</strong>
     <p>{totals.observed ? <><b>{percent.format(ratio)}</b> sur {duration(totals.observed)} de suivi</> : 'Aucune durée mesurée'}</p>
     <progress value={ratio} max="1" aria-label="Part du temps sous VPN"/>
-    <p className="muted">Part du temps suivi avec une connexion WireGuard confirmée. Les durées s’additionnent sur les appareils suivis.</p>
+    <p className="muted">Durée cumulée des connexions WireGuard confirmées sur les appareils suivis.</p>
   </Card>;
 }
 
@@ -58,7 +58,7 @@ function Providers({totals}) {
         <progress value={ratio} max="1" aria-label={name}/>
       </div>;
     })}
-    {totals.unknown > 0 && <p className="muted">Les anciennes mesures sans fournisseur restent incluses dans le total.</p>}
+    {totals.unknown > 0 && <p className="muted">Le total inclut les mesures sans fournisseur connu.</p>}
   </Card>;
 }
 
@@ -93,16 +93,16 @@ export function StatisticsPage({admin}) {
   return <section className="view usage-view">
     <header className="admin-heading">
       <div><h1>Statistiques</h1><p className="intro">{admin ? 'Vue globale de tous les comptes' : 'Activité de mes appareils'}</p></div>
+      <div className="usage-period">
+        <Button disabled={!range.earlier} aria-label="Période précédente" onClick={() => setOffset(offset-1)}>‹</Button>
+        <strong aria-live="polite">{range.label}</strong>
+        <Button disabled={offset === 0} aria-label="Période suivante" onClick={() => setOffset(offset+1)}>›</Button>
+      </div>
       <ButtonGroup className="providers" aria-label="Période">
         {Object.entries(periods).map(([id,label]) => <Button variant="ghost" key={id} className="provider"
           aria-pressed={period === id} onClick={() => {setPeriod(id);setOffset(0);}}>{label}</Button>)}
       </ButtonGroup>
     </header>
-    <div className="usage-period">
-      <Button disabled={!range.earlier} aria-label="Période précédente" onClick={() => setOffset(offset-1)}>‹</Button>
-      <strong aria-live="polite">{range.label}</strong>
-      <Button disabled={offset === 0} aria-label="Période suivante" onClick={() => setOffset(offset+1)}>›</Button>
-    </div>
     {error && <p role="alert" className="error">{error} <Button onClick={reload}>Réessayer</Button></p>}
     {!data && !error && <p role="status">Chargement des statistiques…</p>}
     {data && <>
