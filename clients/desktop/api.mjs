@@ -21,6 +21,10 @@ export class CloudVPNAPI {
     this.#savedSession = savedSession;
   }
 
+  get hasSession() {
+    return this.#session !== null;
+  }
+
   async #request(path, {method = 'GET', body, timeout = 15000, headers = {}} = {}) {
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     const url = this.#origin + '/api' + path;

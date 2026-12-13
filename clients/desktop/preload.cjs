@@ -54,6 +54,16 @@ contextBridge.exposeInMainWorld('cloudvpn', Object.freeze({
   integratedTitleBar: ['darwin', 'win32'].includes(process.platform),
   login: (email, password) => invoke('login', email, password),
   restoreSession: () => invoke('restore'),
+  layoutReady: () => {
+    const workspace = document.querySelector('.workspace');
+    if (workspace && process.argv.includes('--cloudvpn-reopen') && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      workspace.animate([
+        {transform: 'scale(.98)', opacity: .8},
+        {transform: 'scale(1)', opacity: 1}
+      ], {duration: 180, easing: 'cubic-bezier(.2, .7, .3, 1)'});
+    }
+    ipcRenderer.send('cloudvpn:layout-ready');
+  },
   getTheme: () => invoke('get-theme'),
   setTheme: theme => invoke('set-theme', theme),
   usage: () => invoke('usage'),

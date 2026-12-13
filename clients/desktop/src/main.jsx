@@ -343,6 +343,9 @@ function App() {
     }
   }, []);
   useEffect(() => { restore(); }, [restore]);
+  useEffect(() => {
+    if (!restoring) client.layoutReady();
+  }, [restoring]);
 
   const onLogout = useCallback((message = '') => {
     setAccount(null);
