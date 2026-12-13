@@ -79,3 +79,22 @@ func TestDesktopUpdatesUnavailable(t *testing.T) {
 		}
 	}
 }
+
+func TestUpdatesLimit(t *testing.T) {
+	h := (&dashboard{host: "example.org"}).handler()
+	request := func(ip string, status int) {
+		t.Helper()
+		r := httptest.NewRequest("GET", "https://example.org/api/updates?platform=unknown", nil)
+		r.RemoteAddr = ip + ":1234"
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != status || (status == 429 && w.Header().Get("Retry-After") == "") {
+			t.Fatal(w.Code, w.Header())
+		}
+	}
+	for range 10 {
+		request("192.0.2.1", 400)
+	}
+	request("192.0.2.1", 429)
+	request("192.0.2.2", 400)
+}

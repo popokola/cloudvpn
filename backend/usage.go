@@ -12,6 +12,9 @@ import (
 // Clients report cumulative counters for each UTC hour, never per-request deltas.
 // A retry, or an older sample arriving late, must not inflate account totals.
 type usageBucket struct {
+	Vultr     int64 `json:"vultr,omitempty"`
+	Hetzner   int64 `json:"hetzner,omitempty"`
+	Linode    int64 `json:"linode,omitempty"`
 	Hour      int64 `json:"hour"`
 	Received  int64 `json:"received"`
 	Sent      int64 `json:"sent"`
@@ -31,18 +34,23 @@ func usageWindow() (int64, int64) {
 func (b usageBucket) valid(first, last int64) bool {
 	return b.Hour >= first && b.Hour <= last && b.Hour%hourMS == 0 &&
 		b.Received >= 0 && b.Received <= 1<<46 && b.Sent >= 0 && b.Sent <= 1<<46 &&
+		b.Vultr >= 0 && b.Vultr <= 1<<47 && b.Hetzner >= 0 && b.Hetzner <= 1<<47 &&
+		b.Linode >= 0 && b.Linode <= 1<<47 && b.Vultr+b.Hetzner+b.Linode <= b.Received+b.Sent &&
 		b.Protected >= 0 && b.Protected <= b.Observed && b.Observed <= hourMS
 }
 
 func usageStatement(user, device string, b usageBucket) tursoRequest {
 	return statement(`INSERT INTO cloudvpn_usage
-        (user_id,hour,device,received,sent,protected_ms,observed_ms)
-        SELECT id,?,?,?,?,?,? FROM cloudvpn_users WHERE id=? AND disabled=0
+        (user_id,hour,device,received,sent,protected_ms,observed_ms,vultr_bytes,hetzner_bytes,linode_bytes)
+        SELECT id,?,?,?,?,?,?,?,?,? FROM cloudvpn_users WHERE id=? AND disabled=0
         ON CONFLICT(user_id,hour,device) DO UPDATE SET
           received=max(received,excluded.received), sent=max(sent,excluded.sent),
           protected_ms=max(protected_ms,excluded.protected_ms),
-          observed_ms=max(observed_ms,excluded.observed_ms)`,
-		b.Hour, device, b.Received, b.Sent, b.Protected, b.Observed, user)
+          observed_ms=max(observed_ms,excluded.observed_ms),
+          vultr_bytes=excluded.vultr_bytes,hetzner_bytes=excluded.hetzner_bytes,linode_bytes=excluded.linode_bytes
+        WHERE excluded.vultr_bytes>=vultr_bytes AND excluded.hetzner_bytes>=hetzner_bytes
+          AND excluded.linode_bytes>=linode_bytes`,
+		b.Hour, device, b.Received, b.Sent, b.Protected, b.Observed, b.Vultr, b.Hetzner, b.Linode, user)
 }
 
 func (a *dashboard) updateUsage(w http.ResponseWriter, r *http.Request, u account) {
@@ -96,6 +104,9 @@ func (a *dashboard) updateUsage(w http.ResponseWriter, r *http.Request, u accoun
 		for _, b := range input.Buckets {
 			key := input.Device + "/" + strconv.FormatInt(b.Hour, 10)
 			old := data[key]
+			if b.Vultr < old.Vultr || b.Hetzner < old.Hetzner || b.Linode < old.Linode {
+				continue
+			}
 			b.Received = max(old.Received, b.Received)
 			b.Sent = max(old.Sent, b.Sent)
 			b.Protected = max(old.Protected, b.Protected)

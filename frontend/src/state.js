@@ -119,7 +119,7 @@ export function readView() {
 }
 
 export function allowedView(view, admin) {
-  if (['create', 'sessions', 'profile'].includes(view)) return view;
+  if (['create', 'sessions', 'profile', 'statistics'].includes(view)) return view;
   if (admin && ['accounts', 'account-new', 'history', 'balance', 'settings'].includes(view)) return view;
   return 'create';
 }
@@ -182,7 +182,7 @@ export async function api(path, {method = 'GET', body, signal} = {}) {
     if (response.status === 401 && path !== '/login' && (path !== '/me' || method !== 'GET')) {
       window.dispatchEvent(new Event(unauthorized));
     }
-    throw Object.assign(new Error(message || 'La requête a échoué.'), {status: response.status});
+    throw Object.assign(new Error(message || 'La requête a échoué.'), {status: response.status, retryAfter: Number(response.headers.get('Retry-After'))});
   }
   return response.status === 204 || response.status === 202 ? null : response.json();
 }

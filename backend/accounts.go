@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"maps"
-	"net"
 	"net/http"
 	"net/mail"
 	"sort"
@@ -50,11 +49,6 @@ type loginSession struct {
 	deviceID, client string
 	userID           string
 	expires          time.Time
-}
-
-type loginAttempts struct {
-	count int
-	until time.Time
 }
 
 func (u account) view() accountView {
@@ -173,16 +167,6 @@ func (a *dashboard) signedIn(r *http.Request) (account, bool) {
 	return u, ok && !u.Disabled
 }
 
-func (a *dashboard) sourceIP(r *http.Request) string {
-	if a.trustFly {
-		if ip := net.ParseIP(r.Header.Get("Fly-Client-IP")); ip != nil {
-			return ip.String()
-		}
-	}
-	ip, _, _ := net.SplitHostPort(r.RemoteAddr)
-	return ip
-}
-
 func (a *dashboard) claimHashWorker(w http.ResponseWriter) bool {
 	select {
 	case a.hashWorkers <- struct{}{}:
@@ -195,30 +179,28 @@ func (a *dashboard) claimHashWorker(w http.ResponseWriter) bool {
 }
 
 func (a *dashboard) signIn(w http.ResponseWriter, r *http.Request) {
+	source := a.sourceIP(r)
+	refundIP, ok := a.loginByIP.allow(w, source)
+	if !ok {
+		return
+	}
 	var input accountInput
 	if !decodeBody(w, r, &input) {
 		return
 	}
 	email := normalizeEmail(input.Email)
+	refundIdentity, ok := a.loginByIdentity.allow(w, source+"/"+loginKey(email))
+	if !ok {
+		refundIP()
+		return
+	}
 	if !a.claimHashWorker(w) {
+		refundIdentity()
+		refundIP()
 		return
 	}
 	defer func() { <-a.hashWorkers }()
-	now := time.Now()
-	source := a.sourceIP(r)
 	a.mu.Lock()
-	attempt := a.attempts[source]
-	if now.After(attempt.until) {
-		attempt = loginAttempts{until: now.Add(10 * time.Minute)}
-	}
-	if attempt.count >= 20 {
-		a.mu.Unlock()
-		w.Header().Set("Retry-After", "600")
-		http.Error(w, "Trop de tentatives. Réessaie dans quelques minutes.", http.StatusTooManyRequests)
-		return
-	}
-	attempt.count++
-	a.attempts[source] = attempt
 	user := a.byEmail(email)
 	a.mu.Unlock()
 
@@ -252,7 +234,7 @@ func (a *dashboard) signIn(w http.ResponseWriter, r *http.Request) {
 		a.serverError(w, err)
 		return
 	}
-	delete(a.attempts, source)
+	refundIP()
 	a.sendCredentials(w, token, refresh)
 	reply(w, current.view())
 }

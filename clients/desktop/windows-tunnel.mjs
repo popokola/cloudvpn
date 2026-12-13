@@ -8,6 +8,7 @@ export function windowsTunnel(api, launch = () => spawn(
   {windowsHide: true, stdio: ['pipe', 'pipe', 'ignore']}
 ), changeRoute = () => {}, onTraffic = () => {}) {
   let routeVersion = 0;
+  let provider;
   let relay, pending, timer, generation = 0;
   let state = {status: 'disconnected'};
   const unavailable = 'Service VPN inaccessible. Vérifie l’installation de CloudVPN et l’état du réseau Windows.';
@@ -44,7 +45,7 @@ export function windowsTunnel(api, launch = () => spawn(
       try { message = JSON.parse(line); } catch { return failed(); }
       const {status, error} = message;
       if (status === 'traffic') {
-        if (state.status === 'connected') onTraffic(message.traffic);
+        if (state.status === 'connected') onTraffic(message.traffic, false, provider);
         return;
       }
       if (status === 'error') return finish(pending?.previous ?? state, error);
@@ -53,8 +54,9 @@ export function windowsTunnel(api, launch = () => spawn(
         child.stdin.end();
         finish({status, error}, error);
       } else if (status === 'connected' && pending?.name) {
+        provider = pending.provider;
         finish({status, name: pending.name, destination: pending.destination});
-        onTraffic(message.traffic, true);
+        onTraffic(message.traffic, true, provider);
       } else if (status === 'connecting' && pending?.name) {
         state = {...state, waiting: true};
       } else failed();
@@ -67,7 +69,7 @@ export function windowsTunnel(api, launch = () => spawn(
     if (!relay) startRelay();
     state = {status: profile ? 'connecting' : 'disconnecting', destination: profile?.destination};
     return new Promise((resolve, reject) => {
-      pending = {resolve, reject, previous, name: profile?.name, destination: profile?.destination};
+      pending = {resolve, reject, previous, name: profile?.name, provider: profile?.provider, destination: profile?.destination};
       timer = setTimeout(() => close(unavailable), 60000);
       relay.stdin.write(JSON.stringify({action: profile ? 'connect' : 'disconnect', configuration, expires}) + '\n');
     });

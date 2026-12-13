@@ -24,6 +24,7 @@ services:
       CLOUDVPN_DIR: /data/cloudvpn
       CLOUDVPN_HOST: "${CLOUDVPN_HOST:-apicloudvpn.c6x.dev}"
       CLOUDVPN_BEHIND_PROXY: "true"
+      CLOUDVPN_TRUSTED_PROXIES: "${CLOUDVPN_TRUSTED_PROXIES:-}"
       CLOUDVPN_WEB_ORIGINS: "${CLOUDVPN_WEB_ORIGINS:-https://cloudvpn.c6x.dev}"
       CLOUDVPN_REQUIRE_TURSO: "true"
       CLOUDVPN_ADMIN_EMAIL: "${CLOUDVPN_ADMIN_EMAIL:-}"

@@ -73,6 +73,11 @@ func (t *tursoStore) load() (store, map[string]loginSession, error) {
 		table   string
 		columns []tursoColumn
 	}{
+		{"cloudvpn_usage", []tursoColumn{
+			{"vultr_bytes", "INTEGER NOT NULL DEFAULT 0"},
+			{"hetzner_bytes", "INTEGER NOT NULL DEFAULT 0"},
+			{"linode_bytes", "INTEGER NOT NULL DEFAULT 0"},
+		}},
 		{"cloudvpn_login_sessions", []tursoColumn{
 			{"device_id", "TEXT NOT NULL DEFAULT ''"},
 			{"client", "TEXT NOT NULL DEFAULT ''"},
