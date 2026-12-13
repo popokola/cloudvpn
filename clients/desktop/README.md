@@ -66,3 +66,25 @@ Les deux applications affichent les totaux du compte par jour, mois et année. L
 Le client conserve un fichier de compteurs par compte dans son dossier de données. Chaque minute, il envoie les tranches modifiées à `POST /api/me/usage` avec un identifiant aléatoire propre à l’installation et au compte. Aucun site consulté, nom de VPS, clé ou adresse IP ne figure dans ces mesures. Le serveur conserve le maximum par compteur et par tranche pour tolérer les reprises. `GET /api/me/usage` renvoie les agrégats du compte authentifié. Le client exclut sa propre installation via `except` pour ajouter ses compteurs locaux en temps réel.
 
 Déployer le backend avant les clients. La table `cloudvpn_usage` est créée au démarrage de l’API Turso. En mode fichier, les données sont incluses dans `dashboard.json`. La fenêtre consultable est de 400 jours. Les anciennes mesures sont purgées lors des mises à jour du compte concerné. Sans accès à l’API, les mesures locales restent en attente de synchronisation.
+
+## Publier une version desktop
+
+La [page des téléchargements](https://github.com/popokola/cloudvpn/releases/latest) reste accessible sans compte. Pour une nouvelle version, mettre à jour le numéro dans `clients/desktop/package.json` et son verrou npm avec `npm version patch --no-git-tag-version` depuis ce dossier. Après vérification et commit, créer un tag annoté sur le commit à publier. Exemple depuis la racine pour la prochaine correction après 0.1.3.
+
+```sh
+git tag -a v0.1.4 -m "CloudVPN 0.1.4"
+git push origin refs/tags/v0.1.4
+```
+
+Le workflow CloudVPN Desktop Release vérifie la concordance du tag et de la version Electron. Il réutilise les tests Windows et contrôle la signature ad hoc et la version du paquet macOS. La publication attend les deux builds. La release contient l’installateur Windows x64, la préversion macOS 14+ Apple Silicon sans tunnel et `SHA256SUMS.txt`. Les empreintes vérifient l’intégrité des fichiers. La signature de l’éditeur reste à mettre en place avant l’installation automatique.
+
+## Consulter la dernière version
+
+Après déploiement du backend, ces requêtes publiques renvoient les métadonnées du paquet correspondant.
+
+```sh
+curl -fsS 'https://apicloudvpn.c6x.dev/api/updates?platform=windows&arch=x64'
+curl -fsS 'https://apicloudvpn.c6x.dev/api/updates?platform=macos&arch=arm64'
+```
+
+La réponse contient `version` sans préfixe v, `platform`, `arch`, `preview`, `downloadUrl` et `sha256`. Le serveur lit la dernière release GitHub publique et conserve la réponse cinq minutes en mémoire par instance. Il renvoie HTTP 400 pour une cible inconnue et 503 si GitHub ou le paquet est indisponible. Le client devra comparer les versions et ignorer les préversions sans accord explicite. La version 0.1.3 ne lance aucune mise à jour automatique.

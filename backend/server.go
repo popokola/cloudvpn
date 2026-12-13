@@ -209,6 +209,7 @@ func (a *dashboard) authenticated(admin bool, next signedInHandler) http.Handler
 
 func (a *dashboard) handler() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/updates", desktopUpdates(latestDesktopRelease))
 	mux.HandleFunc("POST /api/login", a.signIn)
 	mux.HandleFunc("POST /api/web/refresh", a.refreshWeb)
 	mux.HandleFunc("GET /api/me/usage", a.authenticated(false, a.readUsage))
