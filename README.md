@@ -53,6 +53,18 @@ Dans **Mon profil → Sécurité → Appareils connectés**, chaque ligne corres
 
 Le web utilise `POST /api/login?client=web` puis `POST /api/web/refresh` avec deux cookies HttpOnly, SameSite Strict et Secure en production. L’accès dure 15 minutes. Chaque renouvellement remplace les deux jetons et ouvre une nouvelle période de 30 jours. Les sessions classiques restent limitées à 12 heures. Déployer l’API avant le frontend. Au démarrage, la migration Turso ajoute automatiquement `device_id` et `client` à `cloudvpn_login_sessions`.
 
+### Statistiques web
+
+Chaque membre consulte son trafic et son temps sous VPN par jour, mois ou année. Les administrateurs voient le cumul de tous les appareils et les dix comptes qui ont transféré le plus de données sur la période. Le taux de protection correspond au temps cumulé sous VPN divisé par le temps suivi sur les appareils. Plusieurs appareils actifs en même temps cumulent leurs durées.
+
+Les mesures horaires conservées 400 jours proviennent des clients. Elles peuvent différer de la consommation facturée par les fournisseurs. Déploie d’abord l’API, puis le client Windows 0.1.4 qui transmet les volumes par fournisseur. Les mesures antérieures restent dans « Non attribué ».
+
+### Limitation des connexions
+
+Sur `POST /api/login`, chaque paire IP et e-mail dispose de cinq tentatives par minute. Une adresse IP peut cumuler vingt échecs en dix minutes, tous comptes confondus. Le serveur réserve une place pendant chaque vérification et répond en cas de dépassement avec HTTP 429 et le délai restant dans `Retry-After`. Les compteurs en mémoire sont propres à chaque instance et repartent à zéro au redémarrage. Le renouvellement des sessions et les opérations VPN restent inchangés.
+
+Sur Coolify avec `CLOUDVPN_BEHIND_PROXY=true`, renseigne dans `CLOUDVPN_TRUSTED_PROXIES` uniquement les adresses CIDR des proxys qui renseignent correctement `X-Forwarded-For`, séparées par des virgules. Utilise /32 pour une IPv4 unique ou /128 pour une IPv6 unique. Si la liste est vide, tous les utilisateurs qui passent par le même proxy partagent son quota IP.
+
 ## Base Turso
 
 Configure les variables suivantes dans le fichier `.env` local, ou dans l’environnement de la Machine Fly.io. Utilise l’URL de ta base Turso pour `TURSO_DATABASE_URL`. Garde le jeton dans un secret Fly ou un fichier `.env` privé.

@@ -1,4 +1,4 @@
-import {useLayoutEffect, useRef, useState} from 'react';
+import {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {toast} from 'sonner';
 import {api, useQuery} from './state';
 import {Badge, Button, ButtonGroup, Card, CountryFlag, Feedback, Input, NativeSelect} from './ui';
@@ -68,6 +68,13 @@ export function useMutation() {
 
 export function Login({onLogin, startupError, retry}) {
   const login = useMutation();
+  const deadline = useRef(0);
+  const [wait, setWait] = useState(0);
+  useEffect(() => {
+    if (!wait) return;
+    const timer = setTimeout(() => setWait(Math.max(0, Math.ceil((deadline.current - Date.now()) / 1000))), 1000);
+    return () => clearTimeout(timer);
+  }, [wait]);
   return <main className="login-screen">
     <Card className="login-panel" aria-labelledby="login-title">
       <header>
@@ -77,11 +84,21 @@ export function Login({onLogin, startupError, retry}) {
       <form className="fields" onSubmit={event => {
         event.preventDefault();
         const body = formValues(event.currentTarget);
-        login.run(() => api('/login', {method: 'POST', body}).then(onLogin));
+        if (wait || login.pending) return;
+        login.run(async () => {
+          try {
+            onLogin(await api('/login', {method: 'POST', body}));
+          } catch (error) {
+            if (error.status !== 429 || !(error.retryAfter > 0)) throw error;
+            deadline.current = Date.now() + error.retryAfter * 1000;
+            setWait(error.retryAfter);
+          }
+        });
       }}>
         <label>E-mail <Input name="email" type="email" autoComplete="username" required/></label>
         <label>Mot de passe <Input name="password" type="password" autoComplete="current-password" required/></label>
-        <Button type="submit" variant="primary" disabled={login.pending}>{login.pending ? 'Connexion…' : 'Se connecter'}</Button>
+        <Button type="submit" variant="primary" disabled={login.pending || wait > 0}>{wait ? 'Réessayer dans ' + wait + ' s' : login.pending ? 'Connexion…' : 'Se connecter'}</Button>
+        {wait > 0 && <p role="status">Trop de tentatives de connexion.</p>}
         <Feedback {...(login.notice.message ? login.notice : {message: startupError, error: true})}/>
       </form>
       {startupError && startupError !== 'Ta connexion a expiré.' && <Button onClick={retry}>Réessayer</Button>}

@@ -77,5 +77,10 @@ CREATE TABLE IF NOT EXISTS cloudvpn_usage (
     sent INTEGER NOT NULL,
     protected_ms INTEGER NOT NULL,
     observed_ms INTEGER NOT NULL,
+    vultr_bytes INTEGER NOT NULL DEFAULT 0,
+    hetzner_bytes INTEGER NOT NULL DEFAULT 0,
+    linode_bytes INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (user_id, hour, device)
 );
+
+CREATE INDEX IF NOT EXISTS cloudvpn_usage_hour ON cloudvpn_usage (hour);

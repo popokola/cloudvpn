@@ -10,6 +10,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -43,22 +44,23 @@ type store struct {
 }
 
 type dashboard struct {
-	mu           sync.Mutex
-	db           store
-	dir          string
-	host         string
-	local        bool
-	trustFly     bool
-	httpsProxy   bool
-	webOrigins   []string
-	jobs         map[string]string
-	agents       map[string]agentState
-	agentOrigin  string
-	login        map[string]loginSession
-	attempts     map[string]loginAttempts
-	hashWorkers  chan struct{}
-	turso        *tursoStore
-	vultrCatalog vultrCatalogCache
+	mu                         sync.Mutex
+	db                         store
+	dir                        string
+	host                       string
+	local                      bool
+	trustFly                   bool
+	httpsProxy                 bool
+	webOrigins                 []string
+	jobs                       map[string]string
+	agents                     map[string]agentState
+	agentOrigin                string
+	login                      map[string]loginSession
+	loginByIP, loginByIdentity *rateLimiter
+	trustedProxies             []netip.Prefix
+	hashWorkers                chan struct{}
+	turso                      *tursoStore
+	vultrCatalog               vultrCatalogCache
 }
 
 func openStore(dir, host string, local, trustFly bool) (*dashboard, error) {
@@ -66,7 +68,8 @@ func openStore(dir, host string, local, trustFly bool) (*dashboard, error) {
 		dir: dir, host: host, local: local, trustFly: trustFly,
 		db:   store{Users: make(map[string]account), Sessions: make(map[string]Session)},
 		jobs: make(map[string]string), agents: make(map[string]agentState), login: make(map[string]loginSession),
-		attempts: make(map[string]loginAttempts), hashWorkers: make(chan struct{}, 2),
+		loginByIP: newRateLimiter(20, 10*time.Minute), loginByIdentity: newRateLimiter(5, time.Minute),
+		hashWorkers: make(chan struct{}, 2),
 	}
 	if raw, auth := os.Getenv("TURSO_DATABASE_URL"), os.Getenv("TURSO_AUTH_TOKEN"); raw != "" || auth != "" {
 		remote, err := newTursoClient(raw, auth)
@@ -254,6 +257,7 @@ func (a *dashboard) handler() http.Handler {
 	mux.HandleFunc("GET /api/sessions/{name}/config", a.authenticated(false, a.downloadConfig))
 	mux.HandleFunc("GET /api/sessions/{name}/qr", a.authenticated(false, a.profileQR))
 	mux.HandleFunc("POST /api/sessions/{name}/open-mac", a.authenticated(false, a.openMac))
+	mux.HandleFunc("GET /api/admin/usage", a.authenticated(true, a.adminUsage))
 	mux.HandleFunc("GET /api/admin/users", a.authenticated(true, a.listAccounts))
 	mux.HandleFunc("POST /api/admin/users", a.authenticated(true, a.addAccount))
 	mux.HandleFunc("PATCH /api/admin/users/{id}", a.authenticated(true, a.changeAccountStatus))
@@ -383,6 +387,10 @@ func main() {
 		log.Fatal(err)
 	}
 	a.httpsProxy = httpsProxy
+	a.trustedProxies, err = parseTrustedProxies(os.Getenv("CLOUDVPN_TRUSTED_PROXIES"))
+	if err != nil {
+		log.Fatal(err)
+	}
 	if fly || httpsProxy || cert != "" {
 		if origins, err := parseWebOrigins("https://" + host); err == nil && len(origins) == 1 {
 			a.agentOrigin = origins[0]

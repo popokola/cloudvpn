@@ -4,6 +4,7 @@ import {toast} from 'sonner';
 import {api, useAccount, usePreferences, useQuery, useTheme, useView} from './state';
 import {BalancePage, Brand, CreatePage, Login, ProfilePage, ProviderSettingsPage, displayName, useMutation} from './pages';
 import {AccountsPage, HistoryPage, NewAccountPage} from './admin';
+import {StatisticsPage} from './statistics';
 import {SessionsPage} from './sessions';
 import {Feedback, Popover, Toaster} from './ui';
 import 'sonner/dist/styles.css';
@@ -17,6 +18,7 @@ const adminLinks = [
 ];
 
 const iconPaths = {
+  statistics: 'M3 3v18h18M8 16v-4m5 4V5m5 11V9',
   create: 'M12 5v14M5 12h14',
   sessions: 'M12 22s7-3 7-10V5l-7-3-7 3v7c0 7 7 10 7 10Zm-3-10 2 2 4-4',
   accounts: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-3.87M15 3.13a4 4 0 0 1 0 7.75M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z',
@@ -79,6 +81,7 @@ function Sidebar({account, view, theme, setTheme, onLogout, loggingOut, compact,
     <nav id="dashboard-navigation" className="navigation" aria-label="CloudVPN">
       {account.admin && nav('create', 'Créer un VPN')}
       {nav('sessions', 'VPN actifs')}
+      {nav('statistics', 'Statistiques')}
       {account.admin && <div className="admin-nav">
         <p>Administration</p>
         {adminLinks.map(([id, label]) => nav(id, label))}
@@ -151,6 +154,7 @@ function Dashboard({account, setAccount, theme, setTheme}) {
         }}/>}
       {view === 'sessions' && <SessionsPage account={account} sessions={sessions} defaultRate={defaultRate} saveDefaultRate={saveDefaultRate}
         platform={platform.data} locations={destinations}/>}
+      {view === 'statistics' && <StatisticsPage admin={account.admin}/>}
       {view === 'profile' && <ProfilePage account={account} onAccount={setAccount}/>}
       {view === 'accounts' && <AccountsPage account={account}/>}
       {view === 'account-new' && <NewAccountPage/>}
