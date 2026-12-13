@@ -101,20 +101,22 @@ function titleOverlay() {
   return {height: 34, color: '#00000000', symbolColor: nativeTheme.shouldUseDarkColors ? '#f2f2f4' : '#1d1d1f'};
 }
 
-function createWindow(workArea) {
+function createWindow(workArea, reopening) {
+  const size = reopening ? workspaceSize : loginSize;
   const window = new BrowserWindow({
     title: 'CloudVPN',
-    width: Math.min(loginSize.width, workArea.width),
-    height: Math.min(loginSize.height, workArea.height),
+    width: Math.min(size.width, workArea.width),
+    height: Math.min(size.height, workArea.height),
     center: true,
-    minWidth: Math.min(loginSize.minWidth, workArea.width),
-    minHeight: Math.min(loginSize.minHeight, workArea.height),
+    minWidth: Math.min(size.minWidth, workArea.width),
+    minHeight: Math.min(size.minHeight, workArea.height),
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : windows ? 'hidden' : 'default',
     ...(windows && {titleBarOverlay: titleOverlay()}),
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#242426' : '#f5f5f7',
     show: false,
     webPreferences: {
       preload: join(directory, 'preload.cjs'),
+      additionalArguments: reopening ? ['--cloudvpn-reopen'] : [],
       nodeIntegration: false,
       contextIsolation: true,
       sandbox: true
@@ -137,7 +139,7 @@ function resizeWindow(event, size) {
   const window = BrowserWindow.fromWebContents(event.sender);
   if (!window) return;
 
-  // A restored session can finish while the login window is still opening.
+  // A manual login can still finish during the opening animation.
   const transition = transitions.get(window);
   if (transition && !transition.opening) return;
   const bounds = transition?.bounds ?? window.getBounds();
@@ -209,18 +211,26 @@ async function openWindow(withSplash = false) {
   const display = animated
     ? screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
     : screen.getPrimaryDisplay();
-  const window = createWindow(display.workArea);
+  // Closing the last window on macOS leaves the session in the main process.
+  const reopening = !withSplash && process.platform === 'darwin' && api.hasSession;
+  const window = createWindow(display.workArea, reopening);
   const splash = withSplash ? createSplash() : null;
   if (animated) {
     centerInWorkArea(window, display.workArea);
     if (splash) centerInWorkArea(splash, display.workArea);
   }
+  // ready-to-show can fire while React is still checking the saved session.
+  // Wait for the chosen layout before taking the zoom's target bounds.
+  const layoutReady = process.platform === 'darwin' && new Promise(resolve => {
+    window.webContents.ipc.once('cloudvpn:layout-ready', resolve);
+    window.once('closed', resolve);
+  });
   const windowPainted = new Promise(resolve => {
     window.once('ready-to-show', resolve);
     window.once('closed', resolve);
   });
   try {
-    await Promise.all([window.loadFile(page), windowPainted, splash && showSplash(splash)]);
+    await Promise.all([window.loadFile(page), windowPainted, layoutReady, splash && showSplash(splash)]);
   } catch (error) {
     if (!window.isDestroyed()) {
       console.error('Impossible de charger la fenêtre CloudVPN.', error);
@@ -231,7 +241,9 @@ async function openWindow(withSplash = false) {
   }
   if (!window.isDestroyed()) {
     window.webContents.send('cloudvpn:animate-window');
-    if (animated && !systemPreferences.getAnimationSettings().prefersReducedMotion) {
+    // On Dock reopen, only the compositor animates the workspace. Keep the
+    // native frame fixed so resizing cannot race Chromium's layout.
+    if (!reopening && animated && !systemPreferences.getAnimationSettings().prefersReducedMotion) {
       animateWindow(window, true);
     } else {
       window.show();
@@ -273,10 +285,15 @@ if (!app.requestSingleInstanceLock()) {
     return result;
   });
   handle('cloudvpn:restore', async event => {
-    const account = await api.restore();
-    track(account);
-    if (account) resizeWindow(event, workspaceSize);
-    return account;
+    let account;
+    try {
+      account = await api.restore();
+      track(account);
+      return account;
+    } finally {
+      if (account) resizeWindow(event, workspaceSize);
+      else if (process.platform === 'darwin') resizeWindow(event, loginSize);
+    }
   });
   handle('cloudvpn:get-theme', () => nativeTheme.themeSource);
   handle('cloudvpn:set-theme', (_event, theme) => {
