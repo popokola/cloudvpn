@@ -22,8 +22,8 @@ const vpn = windows
   ? (await import('./windows-tunnel.mjs')).windowsTunnel(api, undefined, active => network.changeRoute(active),
     (sample, fresh, provider) => usage?.sample(sample, fresh, Date.now(), provider))
   : null;
-const loginSize = {width: 500, height: 400};
-const workspaceSize = {width: 1120, height: 750};
+const loginSize = {width: 500, height: 400, minWidth: 400, minHeight: 365};
+const workspaceSize = {width: 1120, height: 750, minWidth: 962, minHeight: 723};
 
 function handle(channel, action) {
   ipcMain.handle(channel, async (event, ...args) => {
@@ -107,8 +107,8 @@ function createWindow(workArea) {
     width: Math.min(loginSize.width, workArea.width),
     height: Math.min(loginSize.height, workArea.height),
     center: true,
-    minWidth: 400,
-    minHeight: 365,
+    minWidth: Math.min(loginSize.minWidth, workArea.width),
+    minHeight: Math.min(loginSize.minHeight, workArea.height),
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : windows ? 'hidden' : 'default',
     ...(windows && {titleBarOverlay: titleOverlay()}),
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#242426' : '#f5f5f7',
@@ -135,13 +135,20 @@ function createWindow(workArea) {
 function resizeWindow(event, size) {
   if (event.sender.isDestroyed()) return;
   const window = BrowserWindow.fromWebContents(event.sender);
-  if (!window || window.isFullScreen() || window.isMaximized()) return;
+  if (!window) return;
 
   // A restored session can finish while the login window is still opening.
   const transition = transitions.get(window);
   if (transition && !transition.opening) return;
   const bounds = transition?.bounds ?? window.getBounds();
+  const keepBounds = window.isFullScreen() || window.isMaximized();
   const {workArea} = screen.getDisplayMatching(bounds);
+  const minimum = [Math.min(size.minWidth, workArea.width), Math.min(size.minHeight, workArea.height)];
+  // The opening animation temporarily removes the minimum and restores it on its last frame.
+  if (transition) transition.minimum = minimum;
+  else window.setMinimumSize(...minimum);
+  if (keepBounds) return;
+
   const width = Math.min(size.width, workArea.width);
   const height = Math.min(size.height, workArea.height);
   if (width === bounds.width && height === bounds.height) return;
