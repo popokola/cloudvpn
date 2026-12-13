@@ -19,7 +19,7 @@ const api = new CloudVPNAPI(process.env.CLOUDVPN_API_ORIGIN,
 let usage;
 const vpn = windows
   ? (await import('./windows-tunnel.mjs')).windowsTunnel(api, undefined, active => network.changeRoute(active),
-    (sample, fresh) => usage?.sample(sample, fresh))
+    (sample, fresh, provider) => usage?.sample(sample, fresh, Date.now(), provider))
   : null;
 const loginSize = {width: 500, height: 400};
 const workspaceSize = {width: 1120, height: 750};

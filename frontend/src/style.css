@@ -440,8 +440,8 @@ fieldset { min-width: 0 }
   .rail { position: relative; height: auto; padding: 12px 16px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; border-right: 0; border-bottom: 1px solid var(--border) }
   .rail .brand { padding-inline: 0; align-self: center }
   .rail-toggle, .nav-button .rail-icon { display: none }
-  .navigation { grid-row: 2; grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 0; padding: 4px; background: var(--background); border: 1px solid var(--border); border-radius: 12px }
-  .navigation:not(:has(.admin-nav)) { grid-template-columns: minmax(0, 1fr) }
+  .navigation { grid-row: 2; grid-column: 1 / -1; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 0; padding: 4px; background: var(--background); border: 1px solid var(--border); border-radius: 12px }
+  .navigation:not(:has(.admin-nav)) { grid-template-columns: repeat(2, minmax(0, 1fr)) }
   .nav-button { display: grid; place-items: center; min-height: 44px; padding: 5px; text-align: center }
   .admin-nav, .profile-button .profile-label { display: none }
   .mobile-admin { display: block; padding-block: 4px; margin-block: 4px; border-block: 1px solid var(--border) }
@@ -505,4 +505,72 @@ fieldset { min-width: 0 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0s !important }
   .create-step, .destination-enter, .profile-menu[data-state="open"] { animation: none }
+}
+
+.usage-view {
+  --received: #3564d5;
+  --sent: #15917b;
+  --destination-button-height: 32px;
+  --destination-control-padding: 4px;
+  font-variant-numeric: tabular-nums;
+  container-type: inline-size;
+}
+[data-theme="dark"] .usage-view { --received: #81a4ff; --sent: #51d6b7 }
+.usage-view .intro { margin: 5px 0 0; font-size: .875rem }
+.usage-view .admin-heading { align-items: center; margin-bottom: 18px }
+.usage-view h1 { font-size: clamp(28px, 4cqw, 36px) }
+.usage-view h2 { font-size: .9375rem }
+.usage-grid .muted, .coverage-panel p { font-size: .8125rem; line-height: 1.45 }
+.usage-period { display: flex; justify-content: center; gap: 6px; align-items: center; margin-left: auto }
+.usage-period strong { min-width: 132px; text-align: center; font-size: .875rem }
+.usage-period strong::first-letter { text-transform: uppercase }
+.usage-period button { font-size: 1.25rem; line-height: 1; padding: 5px 12px }
+.usage-grid { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(270px, 1fr); gap: 12px; margin-bottom: 12px }
+.admin-usage { grid-template-columns: minmax(270px, 1fr) minmax(0, 1.8fr); align-items: start }
+.usage-grid .panel { padding: 14px 16px; border-radius: 12px; container-type: inline-size }
+.usage-value { font-size: 1.55rem; font-weight: 650; letter-spacing: -.04em; line-height: 1.2; display: block }
+.traffic-summary, .traffic-summary span { display: flex; align-items: center; flex-wrap: wrap }
+.traffic-summary { gap: 6px 16px; margin: 5px 0 }
+.traffic-summary strong { margin-right: auto }
+.traffic-summary span { font-size: .8125rem; gap: 5px }
+.traffic-summary span::before { content: ''; width: 8px; height: 8px; border-radius: 3px; background: var(--received) }
+.traffic-summary span:last-child::before { background: var(--sent) }
+.traffic-plot { display: flex; height: 100px; gap: clamp(2px, .75cqw, 6px); margin-top: 9px }
+.traffic-plot button { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; color: var(--muted-foreground); font-size: .7rem; white-space: nowrap }
+.traffic-plot button span:last-child { height: 18px }
+.traffic-bar { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; width: 100%; max-width: 28px; border-radius: 4px; background: var(--muted); overflow: hidden }
+.traffic-bar i { background: var(--sent) }
+.traffic-bar i:last-child { background: var(--received) }
+.traffic-plot button:is(:hover,:focus-visible) .traffic-bar { outline: 1px solid var(--ring) }
+.usage-view progress { width: 100%; height: 5px; border: 0; border-radius: 10px; overflow: hidden; appearance: none; background: var(--muted) }
+.usage-view progress::-webkit-progress-bar { background: var(--muted) }
+.usage-view progress::-webkit-progress-value { background: var(--bar, var(--received)); border-radius: 10px }
+.usage-view progress::-moz-progress-bar { background: var(--bar, var(--received)) }
+.coverage-panel { --bar: var(--sent); background: linear-gradient(140deg, color-mix(in srgb, var(--sent) 7%, var(--card)), var(--card) 80%) }
+.coverage-panel .usage-value { margin: 5px 0 10px }
+.coverage-panel b { color: var(--sent); font-size: 1.0625rem }
+.coverage-panel progress { margin: 8px 0 12px; display: block }
+.provider-usage > p, .traffic-ranking > p { margin: 2px 0 8px }
+.provider-usage > div { margin-top: 12px }
+.provider-usage progress { display: block; margin-top: 5px }
+.provider-usage > div > div { display: flex; align-items: baseline; gap: 10px; font-size: .8125rem }
+.provider-usage strong { margin-right: auto }
+.provider-usage > div .muted { min-width: 48px; text-align: right }
+.provider-usage > p:last-child { margin: 15px 0 0 }
+.traffic-ranking :is(th,td) { padding: 6px 5px; height: auto; font-size: .8125rem; font-variant-numeric: tabular-nums }
+.traffic-ranking th, .traffic-ranking td:first-child { color: var(--muted-foreground) }
+.traffic-ranking :is(th,td):nth-child(n+3) { text-align: right; white-space: nowrap }
+.traffic-ranking td:nth-child(2) { overflow-wrap: anywhere }
+@container (max-width: 840px) {
+  .usage-grid { grid-template-columns: minmax(0, 1fr) }
+  .usage-grid .panel { padding: 13px 14px }
+  .usage-period { order: 3; width: 100% }
+}
+@container (max-width: 470px) {
+  .traffic-summary strong { width: 100% }
+  .traffic-plot { height: 88px }
+  .traffic-ranking :is(th,td):is(:nth-child(3),:nth-child(4)) { display: none }
+}
+@media (max-width: 400px) {
+  .navigation .nav-button { font-size: .75rem; padding-inline: 1px }
 }

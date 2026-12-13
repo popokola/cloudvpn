@@ -660,11 +660,6 @@ func (a *dashboard) checkSessions(now time.Time) time.Time {
 			delete(a.login, key)
 		}
 	}
-	for key, attempt := range a.attempts {
-		if !attempt.until.After(now) {
-			delete(a.attempts, key)
-		}
-	}
 	changed := false
 	for name, s := range a.db.Sessions {
 		if a.jobs[name] != "" {

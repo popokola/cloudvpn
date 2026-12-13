@@ -26,7 +26,7 @@ export class Usage {
   }
 
   // Account for elapsed time only between close samples, excluding sleep and app downtime.
-  sample(counters, fresh = false, now = Date.now()) {
+  sample(counters, fresh = false, now = Date.now(), provider) {
     if (!this.enabled) return;
     if (counters && ![counters.received, counters.sent].every(n => Number.isSafeInteger(n) && n >= 0)) return;
     const previous = fresh ? null : this.previous;
@@ -49,6 +49,9 @@ export class Usage {
       if (previous && counters) row.protected = Math.min(row.observed, row.protected + ms);
       row.received += rx;
       row.sent += tx;
+      if (['vultr', 'hetzner', 'linode'].includes(provider)) {
+        row[provider] = (row[provider] || 0) + rx + tx;
+      }
       row.dirty = true;
     };
     if (duration && hourOf(now) !== hourOf(start)) {
@@ -77,7 +80,7 @@ export class Usage {
   async sync() {
     if (this.uploading || !this.enabled) return;
     this.prune();
-    const batch = Object.values(this.local.hours).filter(r => r.dirty).slice(0, 48)
+    const batch = Object.values(this.local.hours).filter(r => r.dirty).slice(0, 32)
       .map(({dirty, ...row}) => row);
     this.save();
     if (!batch.length) return;

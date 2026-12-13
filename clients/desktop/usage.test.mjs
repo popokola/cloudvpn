@@ -58,3 +58,20 @@ test('day, leap month and year use the same local calendar and aggregate devices
   }
   assert.equal(summarize(rows,'year',-1,now).total.received,10);
 });
+
+test('attributes only new byte deltas when switching provider within an hour', async t => {
+  let batch;
+  const usage = new Usage(directory(t), 'test', {id: 1}, {
+    sendUsage: async (_, rows) => {batch = rows;}
+  }, true);
+  const start = Math.floor(Date.now()/3600000)*3600000;
+  usage.last = start;
+  usage.sample({received: 100, sent: 50}, true, start + 1000, 'linode');
+  usage.sample({received: 150, sent: 75}, false, start + 2000, 'linode');
+  usage.sample({received: 10, sent: 5}, true, start + 3000, 'vultr');
+  await usage.sync();
+  assert.equal(batch.length, 1);
+  assert.equal(batch[0].linode, 225);
+  assert.equal(batch[0].vultr, 15);
+  assert.equal(batch[0].received + batch[0].sent, 240);
+});
