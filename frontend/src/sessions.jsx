@@ -79,16 +79,18 @@ function SessionCard({session, location, macImport, reload, admin}) {
     }, 'Place libérée.');
   }
   const rejected = session.status === 'create-rejected';
+  const awaitingEnrollment = session.status === 'awaiting-enrollment';
   const details = [session.owner, session.ip,
-    session.created_at && 'Créé le ' + date.format(new Date(session.created_at)),
-    'Expire le ' + date.format(new Date(session.expires))].filter(Boolean);
+    session.created_at && (session.attached ? 'Ajouté le ' : 'Créé le ') + date.format(new Date(session.created_at)),
+    (!session.attached || awaitingEnrollment) && (awaitingEnrollment ? 'Commande valable jusqu’au ' : 'Expire le ') +
+      date.format(new Date(session.expires))].filter(Boolean);
   if (session.ping_ms) details.push(session.ping_ms.toFixed(1) + ' ms mesurées');
 
   return <Card className="panel session-card" id={'vpn-' + session.name} tabIndex={-1}>
     <div className="session-head">
       <h2 className="session-destination">
         <CountryFlag country={location?.Country}/>
-        {session.destination} · {providerNames[session.provider]}
+        {session.destination} · {session.attached ? 'VPS rattaché' : providerNames[session.provider]}
       </h2>
       <div className="session-badges">
         {admin && !shared && <Badge>VPN individuel</Badge>}
@@ -97,7 +99,7 @@ function SessionCard({session, location, macImport, reload, admin}) {
       </div>
     </div>
     <p className="muted">{details.join(' · ')}</p>
-    {!rejected && !['deleting', 'cleanup-error'].includes(session.status) &&
+    {!session.attached && !rejected && !['deleting', 'cleanup-error'].includes(session.status) &&
       <ExpiryCountdown expires={session.expires}/>}
     {shared && <div className="shared-details">
       <strong>{shared.used}/{shared.capacity} places occupées</strong>
@@ -116,6 +118,8 @@ function SessionCard({session, location, macImport, reload, admin}) {
     {canCheck && <p className="hint">{startupHint}</p>}
     {canCheck && <Feedback message={checkMessage}/>}
     {canCheck && <Feedback {...diagnostic.notice}/>}
+    {admin && session.attached && session.status === 'profile-ready' && !shared?.ready &&
+      <p className="hint">Vérifie le service cloudvpn-attached-agent sur le VPS et son accès HTTPS à CloudVPN.</p>}
     <div className="session-actions">
       {canCheck && <Button disabled={diagnostic.pending} onClick={checkServer}>
         {diagnostic.pending ? 'Vérification…' : 'Vérifier le serveur'}
@@ -159,12 +163,14 @@ function SessionCard({session, location, macImport, reload, admin}) {
       {(!shared || admin) && <Button variant={rejected ? 'outline' : 'danger'}
         disabled={session.busy || session.status === 'deleting' || deletion.pending}
         onClick={() => {
-          if (!rejected && !confirm(shared ? 'Supprimer ce VPS et désactiver tous ses profils VPN ?' : 'Supprimer ce VPS et désactiver son profil VPN ?')) return;
+          const message = session.attached ? 'Retirer ce VPS du dashboard et révoquer ses profils CloudVPN ?'
+            : shared ? 'Supprimer ce VPS et désactiver tous ses profils VPN ?' : 'Supprimer ce VPS et désactiver son profil VPN ?';
+          if (!rejected && !confirm(message)) return;
           deletion.run(async () => {
             await api(path, {method: 'DELETE'});
             reload();
           });
-        }}>{rejected ? 'Fermer' : 'Supprimer le VPS'}</Button>}
+        }}>{rejected ? 'Fermer' : session.attached ? 'Détacher le VPS' : 'Supprimer le VPS'}</Button>}
     </div>
     {assigning && hasSpace && <form className="fields shared-assignment" id={assignmentID}
       aria-labelledby={assignmentID + '-title'} onKeyDown={event => {

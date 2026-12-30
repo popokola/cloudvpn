@@ -247,6 +247,7 @@ fieldset { min-width: 0 }
 .create-submit { min-height: 44px; font-weight: 650 }
 .form-view { width: min(100%, 590px); margin-inline: auto }
 .form-panel .fields { margin: 0 }
+.attachment-command { min-height: 7rem; font-family: var(--font-mono, monospace); resize: vertical; overflow-wrap: anywhere }
 .security { margin-top: 16px; padding-inline: 16px; container-type: inline-size }
 .security header, .device-row { display: flex; align-items: center; gap: 10px }
 .security header { min-height: 42px; justify-content: space-between }

@@ -4,6 +4,7 @@ import {toast} from 'sonner';
 import {api, useAccount, usePreferences, useQuery, useTheme, useView} from './state';
 import {BalancePage, Brand, CreatePage, Login, ProfilePage, ProviderSettingsPage, displayName, useMutation} from './pages';
 import {AccountsPage, HistoryPage, NewAccountPage} from './admin';
+import {AttachPage} from './attachments';
 import {StatisticsPage} from './statistics';
 import {SessionsPage} from './sessions';
 import {Feedback, Popover, Toaster} from './ui';
@@ -11,6 +12,7 @@ import 'sonner/dist/styles.css';
 import './style.css';
 
 const adminLinks = [
+  ['attach', 'Rattacher un VPS'],
   ['accounts', 'Utilisateurs'],
   ['history', 'Historique'],
   ['balance', 'Solde'],
@@ -20,6 +22,7 @@ const adminLinks = [
 const iconPaths = {
   statistics: 'M3 3v18h18M8 16v-4m5 4V5m5 11V9',
   create: 'M12 5v14M5 12h14',
+  attach: 'M9 15l6-6m-7 4-2 2a3.5 3.5 0 0 0 5 5l3-3m-4-10 3-3a3.5 3.5 0 0 1 5 5l-2 2',
   sessions: 'M12 22s7-3 7-10V5l-7-3-7 3v7c0 7 7 10 7 10Zm-3-10 2 2 4-4',
   accounts: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-3.87M15 3.13a4 4 0 0 1 0 7.75M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z',
   history: 'M3 12a9 9 0 1 1 2.64 6.36M3 5v7h7m2-4v4l3 2',
@@ -163,6 +166,7 @@ function Dashboard({account, setAccount, theme, setTheme}) {
         }}/>}
       {view === 'sessions' && <SessionsPage account={account} sessions={sessions} defaultRate={defaultRate} saveDefaultRate={saveDefaultRate}
         platform={platform.data} locations={destinations}/>}
+      {view === 'attach' && account.admin && <AttachPage platform={platform.data} defaultRate={defaultRate} onCreated={sessions.reload}/>}
       {view === 'statistics' && <StatisticsPage admin={account.admin}/>}
       {view === 'profile' && <ProfilePage account={account} onAccount={setAccount}/>}
       {view === 'accounts' && <AccountsPage account={account}/>}

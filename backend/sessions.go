@@ -39,6 +39,7 @@ type sessionView struct {
 	Busy        bool           `json:"busy"`
 	PingMS      float64        `json:"ping_ms,omitempty"`
 	Shared      *sharedVPNView `json:"shared,omitempty"`
+	Attached    bool           `json:"attached,omitempty"`
 }
 
 func validSessionName(name string) bool {
@@ -113,6 +114,7 @@ func (a *dashboard) listSessions(w http.ResponseWriter, r *http.Request, u accou
 			Name: name, Destination: destination(session), Provider: session.Provider,
 			Status: session.Status, Error: session.Error, IP: session.IP, Created: session.Created, Expires: session.effectiveExpiry(),
 			Busy: job != "", PingMS: session.PingMS,
+			Attached: session.attached(),
 		}
 		if job == "delete" {
 			view.Status = "deleting"
@@ -158,6 +160,9 @@ func validHours(hours int64, admin bool) bool {
 }
 
 func (s Session) effectiveExpiry() time.Time {
+	if s.attached() {
+		return s.Expires
+	}
 	if !s.Created.IsZero() {
 		limit := s.Created.Add(maxVPSHours * time.Hour)
 		if limit.Before(s.Expires) {
@@ -224,7 +229,7 @@ func (a *dashboard) startSession(w http.ResponseWriter, r *http.Request, u accou
 			http.Error(w, "Les VPN partagés nécessitent une API publique en HTTPS.", http.StatusServiceUnavailable)
 			return
 		}
-		if input.PublicSlots > 0 && (input.RateMbps < 0.1 || input.RateMbps > publicMaxMbps || math.Round(input.RateMbps*10)/10 != input.RateMbps) {
+		if input.PublicSlots > 0 && !validPublicVPNSettings(input.PublicSlots, input.RateMbps) {
 			http.Error(w, "Le débit d’un VPN public doit être compris entre 0,1 et 1 000 Mbit/s par client, au dixième près.", http.StatusBadRequest)
 			return
 		}
@@ -516,7 +521,7 @@ func (a *dashboard) stopSession(w http.ResponseWriter, r *http.Request, u accoun
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	s, ok := a.db.Sessions[name]
-	if !ok || (!u.Admin && s.OwnerID != u.ID) {
+	if !ok || (!u.Admin && (s.attached() || s.OwnerID != u.ID)) {
 		http.NotFound(w, r)
 		return
 	}
@@ -568,7 +573,9 @@ func (a *dashboard) cleanSession(s Session, actor string) {
 	a.mu.Lock()
 	delete(a.db.Sessions, s.Name)
 	action := "deleted"
-	if s.ID == "" {
+	if s.attached() {
+		action = "detached"
+	} else if s.ID == "" {
 		action = "verified-absent"
 	}
 	if s.Status != "create-rejected" {
@@ -597,6 +604,9 @@ func (a *dashboard) cleanSession(s Session, actor string) {
 }
 
 func (a *dashboard) deleteInstance(s *Session, actor string) error {
+	if s.attached() {
+		return nil
+	}
 	if s.Auto {
 		if _, err := net.InterfaceByName("cvpn0"); err == nil {
 			if err := command("wg-quick", "down", filepath.Join(a.dir, "cvpn0.conf")); err != nil {

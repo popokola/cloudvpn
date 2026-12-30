@@ -253,7 +253,11 @@ func config(s *Session) string {
 	if s.ProfileSlot > 0 {
 		address = s.ProfileSlot + 1
 	}
-	return fmt.Sprintf("[Interface]\nPrivateKey = %s\nAddress = 10.77.0.%d/32, fd77::%d/128\nDNS = 1.1.1.1\n\n[Peer]\nPublicKey = %s\nEndpoint = %s:51820\nAllowedIPs = 0.0.0.0/0, ::/0\nPersistentKeepalive = 25\n", s.ClientPrivate, address, address, s.ServerPublic, s.IP)
+	ipv4, ipv6, port := "10.77.0", "fd77", 51820
+	if s.attached() {
+		ipv4, ipv6, port = attachedIPv4Prefix, attachedIPv6Prefix, s.Shared.AttachedPort
+	}
+	return fmt.Sprintf("[Interface]\nPrivateKey = %s\nAddress = %s.%d/32, %s::%d/128\nDNS = 1.1.1.1\n\n[Peer]\nPublicKey = %s\nEndpoint = %s:%d\nAllowedIPs = 0.0.0.0/0, ::/0\nPersistentKeepalive = 25\n", s.ClientPrivate, ipv4, address, ipv6, address, s.ServerPublic, s.IP, port)
 }
 func command(args ...string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

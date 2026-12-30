@@ -23,11 +23,13 @@ const (
 
 // The fixed array makes slot allocation, snapshots and rollback deterministic.
 type sharedVPN struct {
-	TokenHash   string                     `json:"token_hash,omitempty"`
-	RateMbps    float64                    `json:"rate_mbps,omitempty"`
-	Peers       [sharedCapacity]sharedPeer `json:"peers"`
-	PublicSlots int                        `json:"public_slots,omitempty"`
-	PublicPeers [publicCapacity]sharedPeer `json:"public_peers,omitzero"`
+	AttachedPort   int                        `json:"attached_port,omitempty"`
+	EnrollmentHash string                     `json:"enrollment_hash,omitempty"`
+	TokenHash      string                     `json:"token_hash,omitempty"`
+	RateMbps       float64                    `json:"rate_mbps,omitempty"`
+	Peers          [sharedCapacity]sharedPeer `json:"peers"`
+	PublicSlots    int                        `json:"public_slots,omitempty"`
+	PublicPeers    [publicCapacity]sharedPeer `json:"public_peers,omitzero"`
 }
 
 func (s *sharedVPN) peers() []sharedPeer {
@@ -54,7 +56,7 @@ type agentPeer struct {
 //go:embed shared-agent.py
 var sharedAgentScript string
 
-func (s Session) shared() bool { return s.Shared.TokenHash != "" }
+func (s Session) shared() bool { return s.Shared.TokenHash != "" || s.attached() }
 
 func (a *dashboard) desiredPeers(s Session) ([]agentPeer, string) {
 	slots := s.Shared.peers()

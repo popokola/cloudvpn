@@ -1,13 +1,17 @@
 """Reconcile WireGuard peers with the CloudVPN control plane."""
 import datetime
 import json
+import pathlib
 import re
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.request
 
 INTERFACE = "wg0"
+IPV4_PREFIX = "10.77.0"
+IPV6_PREFIX = "fd77"
 POLL_SECONDS = 5
 MAX_OFFLINE_SECONDS = 120
 PUBLIC_IDLE_SECONDS = 180
@@ -24,7 +28,7 @@ def configure_shaper(rate, capacity, device, outbound=False):
     limit = f"{round(rate * 1000)}kbit"
     for slot in range(1, capacity + 1):
         class_id = f"1:{slot}"
-        client_ip = f"10.77.0.{slot + 1}/32"
+        client_ip = f"{IPV4_PREFIX}.{slot + 1}/32"
         run("tc", "class", "add", "dev", device, "parent", "1:", "classid",
             class_id, "htb", "rate", limit, "ceil", limit, "quantum", "1514")
         queue = ("tc", "qdisc", "add", "dev", device, "parent", class_id, "handle", f"{slot + 10}:")
@@ -51,10 +55,21 @@ def configure_shaper(rate, capacity, device, outbound=False):
             run(*classifier, "u32", "match", "ip", "dst", client_ip, "flowid", class_id)
 
 
-def configure_limits(rate, capacity):
+def configure_limits(rate, capacity, attached):
     # HTB enforces the rate. Each peer gets its own queue.
-    routes = json.loads(run("ip", "-j", "-4", "route", "show", "default", capture_output=True).stdout)
     configure_shaper(rate, capacity, INTERFACE)
+    if attached:
+        # Police encrypted-tunnel uploads after decryption on the dedicated interface.
+        # An attached host's WAN qdisc may already serve other applications.
+        run("tc", "qdisc", "replace", "dev", INTERFACE, "clsact")
+        limit = f"{round(rate * 1000)}kbit"
+        burst = str(max(2048, round(rate * 1250)))
+        for slot in range(1, capacity + 1):
+            run("tc", "filter", "replace", "dev", INTERFACE, "ingress", "protocol", "ip", "pref", str(slot),
+                "handle", "1", "flower", "src_ip", f"{IPV4_PREFIX}.{slot + 1}/32", "skip_hw",
+                "action", "police", "rate", limit, "burst", burst, "conform-exceed", "drop/ok")
+        return
+    routes = json.loads(run("ip", "-j", "-4", "route", "show", "default", capture_output=True).stdout)
     configure_shaper(rate, capacity, routes[0]["dev"], outbound=True)
 
 
@@ -64,7 +79,7 @@ def apply_peers(base, peers, capacity):
         slot, key = peer["slot"], peer["public_key"]
         if not isinstance(slot, int) or slot not in range(1, capacity + 1) or not KEY_PATTERN.fullmatch(key):
             raise ValueError("Invalid peer")
-        configuration += f"\n[Peer]\nPublicKey = {key}\nAllowedIPs = 10.77.0.{slot + 1}/32, fd77::{slot + 1}/128\n"
+        configuration += f"\n[Peer]\nPublicKey = {key}\nAllowedIPs = {IPV4_PREFIX}.{slot + 1}/32, {IPV6_PREFIX}::{slot + 1}/128\n"
     run("wg", "syncconf", INTERFACE, "/dev/stdin", input=configuration, capture_output=True)
 
 
@@ -85,7 +100,7 @@ def reconcile(base, before, after, capacity, public):
             apply_peers(base, retained, capacity)
             for peer in before:
                 if peer["public_key"] not in next_keys:
-                    forget_flows(f'10.77.0.{peer["slot"] + 1}')
+                    forget_flows(f'{IPV4_PREFIX}.{peer["slot"] + 1}')
     apply_peers(base, after, capacity)
 
 
@@ -122,15 +137,20 @@ def sync(settings, applied, expired=None):
 
 
 def main():
-    with open("/etc/cloudvpn/agent.json", encoding="utf-8") as file:
+    global INTERFACE, IPV4_PREFIX, IPV6_PREFIX
+    settings_path = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "/etc/cloudvpn/agent.json")
+    with settings_path.open(encoding="utf-8") as file:
         settings = json.load(file)
+    attached = settings.get("attached", False)
+    if attached:
+        INTERFACE, IPV4_PREFIX, IPV6_PREFIX = "cvpn-public", "10.78.0", "fd78"
     public = settings.get("public_slots", 0) > 0
     capacity = settings["public_slots"] if public else 5
     base = run("wg-quick", "strip", INTERFACE, capture_output=True).stdout
     apply_peers(base, [], capacity)
     if public:
-        forget_flows("10.77.0.0/24")
-    configure_limits(settings["rate_mbps"], capacity)
+        forget_flows(f"{IPV4_PREFIX}.0/24")
+    configure_limits(settings["rate_mbps"], capacity, attached)
     applied, deadline = "", 0
     installed, installed_since = [], {}
     while True:
@@ -153,6 +173,11 @@ def main():
             deadline = time.monotonic() + min(MAX_OFFLINE_SECONDS, max(0, expires - time.time()))
         except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
             closed = isinstance(error, urllib.error.HTTPError) and error.code in (404, 410)
+            if attached and closed:
+                apply_peers(base, [], capacity)
+                settings_path.with_name("detached").touch()
+                run("systemctl", "--no-block", "disable", "--now", f"wg-quick@{INTERFACE}.service")
+                return
             if applied and (closed or time.monotonic() >= deadline):
                 reconcile(base, installed, [], capacity, public)
                 applied, installed, installed_since = "", [], {}

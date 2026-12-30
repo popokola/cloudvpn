@@ -8,3 +8,4 @@ backend/*_test.go
 !backend/wireguard-import.applescript
 !backend/turso-schema.sql
 !backend/shared-agent.py
+!backend/attached-install.sh

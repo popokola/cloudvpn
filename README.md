@@ -222,6 +222,14 @@ Dans **Créer un VPN → Public**, l’administrateur peut créer un VPS sur Lin
 
 Avec un débit sortant de référence de 1 000 Mbit/s et un budget de 85 %, le calculateur propose 85 Mbit/s pour 10 connexions ou 8,5 Mbit/s pour 100 connexions si un sens domine. Si un client envoie et télécharge simultanément, les deux flux mobilisent le débit sortant du VPS. Le quota mensuel affiché correspond au plan du fournisseur. Le débit réel dépend du CPU et du réseau, et le quota de transfert peut dépendre de la durée de service et du solde disponible chez le fournisseur.
 
+### Rattacher un VPS existant
+
+Dans **Administration → Rattacher un VPS**, saisis le nom, l’IPv4 publique, le port UDP, le nombre de places et le débit par client. Ouvre le port dans le pare-feu de l’hébergeur, puis copie la commande dans une session SSH sur le VPS Debian ou Ubuntu, avec les droits root ou sudo. Le jeton d’inscription expire au bout de 15 minutes et ne peut servir qu’une fois. L’agent utilise ensuite une autre authentification pour joindre l’API CloudVPN en HTTPS.
+
+L’installation crée l’interface WireGuard `cvpn-public` avec le port choisi (51821 par défaut) et les sous-réseaux `10.78.0.0/24` et `fd78::/64`. Elle s’arrête si l’interface, le port ou ces réseaux sont déjà utilisés. Les limites de débit s’appliquent sur cette interface. La clé privée WireGuard est générée sur le VPS. Le VPS apparaît comme prêt après le premier contact de l’agent. En cas d’échec, vérifie `sudo journalctl -u wg-quick@cvpn-public -u cloudvpn-attached-agent -n 80 --no-pager`.
+
+**VPN actifs → Détacher le VPS** révoque ses profils et arrête l’interface dédiée au prochain contact de l’agent. Le rattachement dure jusqu’à cette action. CloudVPN laisse la machine chez son hébergeur, et les fichiers d’installation dédiés restent sur le VPS. Une installation détachée peut être rattachée de nouveau avec une nouvelle commande.
+
 ## Facturation et expiration
 
 CloudVPN vérifie les échéances toutes les 15 secondes. Il supprime les VPS qu’il gère à la durée demandée ou à 32 jours d’âge, selon la première échéance. En cas d’échec chez le fournisseur, le service retente la suppression. La date de création et l’échéance sont enregistrées avant l’appel au fournisseur, dans Turso si configuré, ou dans `dashboard.json` sur le volume local. Au démarrage, le service traite les échéances dépassées et reprend les suppressions enregistrées. Si le service est arrêté au moment de l’échéance, le VPS reste actif jusqu’à la reprise du traitement.
