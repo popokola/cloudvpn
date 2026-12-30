@@ -92,6 +92,7 @@ function SessionCard({session, location, macImport, reload, admin}) {
       </h2>
       <div className="session-badges">
         {admin && !shared && <Badge>VPN individuel</Badge>}
+        {shared?.public && <Badge>VPN public</Badge>}
         <Badge tone={tone}>{label}</Badge>
       </div>
     </div>
@@ -100,7 +101,8 @@ function SessionCard({session, location, macImport, reload, admin}) {
       <ExpiryCountdown expires={session.expires}/>}
     {shared && <div className="shared-details">
       <strong>{shared.used}/{shared.capacity} places occupées</strong>
-      <span className="muted">{shared.rate_mbps} Mbit/s max. par client</span>
+      <span className="muted">{shared.rate_mbps.toLocaleString('fr')} Mbit/s max. par client</span>
+      {shared.public && shared.ready && !hasSpace && !shared.my_slot && <span className="muted">Serveur complet</span>}
     </div>}
     {admin && shared?.peers?.length > 0 && <ul className="shared-peers" aria-label="Clients de ce VPN">
       {shared.peers.map(peer => <li key={peer.ref}>
@@ -119,15 +121,17 @@ function SessionCard({session, location, macImport, reload, admin}) {
         {diagnostic.pending ? 'Vérification…' : 'Vérifier le serveur'}
       </Button>}
       {shared && !shared.my_slot && hasSpace && <Button variant="primary" disabled={membership.pending}
-        onClick={() => join()}>{membership.pending ? 'Demande en cours…' : 'Créer mon profil'}</Button>}
-      {admin && shared && <Button ref={addClientButton} aria-expanded={assigning && hasSpace}
+        onClick={() => join()}>{membership.pending ? 'Demande en cours…' : shared.public ? 'Rejoindre le VPN' : 'Créer mon profil'}</Button>}
+      {admin && shared && !shared.public && <Button ref={addClientButton} aria-expanded={assigning && hasSpace}
         aria-controls={assigning && hasSpace ? assignmentID : undefined} disabled={!hasSpace || membership.pending}
         onClick={() => {
           if (assigning) clientEmail.current?.focus();
           else setAssigning(true);
         }}>Ajouter un client</Button>}
-      {shared?.my_slot && !admin && <Button variant="danger" disabled={membership.pending || session.busy}
-        onClick={() => leave(shared.my_slot, shared.my_ref, 'Libérer ta place et désactiver ton profil VPN ?')}>Libérer ma place</Button>}
+      {shared?.my_slot && (!admin || shared.public) && <Button variant="danger" disabled={membership.pending || session.busy}
+        onClick={() => leave(shared.my_slot, shared.my_ref, 'Libérer ta place et désactiver ton profil VPN ?')}>
+        {shared.public ? 'Se déconnecter et libérer la place' : 'Libérer ma place'}
+      </Button>}
       {session.profile && <>
         <Button variant="primary" disabled={access.pending} onClick={() => access.run(async () => {
           await api('/me');
@@ -186,6 +190,9 @@ function SessionCard({session, location, macImport, reload, admin}) {
     </form>}
     {shared?.my_slot && !session.profile && <p className="hint" role="status">
       {shared.ready ? 'Ton profil est en cours de synchronisation.' : 'Ton profil sera disponible quand le serveur sera prêt.'}
+    </p>}
+    {shared?.public && shared.my_slot > 0 && <p className="hint">
+      Active le profil dans WireGuard. Sans signe de connexion WireGuard pendant environ 3 minutes, la place est libérée et le profil expire.
     </p>}
     <Feedback {...membership.notice}/>
     <Feedback message={notice}/>

@@ -46,6 +46,7 @@ type vultrRates struct {
 type vultrPlan struct {
 	ID           string
 	Type         string
+	Bandwidth    float64
 	Storage      string `json:"storage_type"`
 	OnDemand     bool   `json:"deploy_ondemand"`
 	Locations    []string
@@ -54,9 +55,10 @@ type vultrPlan struct {
 }
 
 type vultrOffer struct {
-	Plan    string  `json:"plan"`
-	Hourly  float64 `json:"hourly_usd"`
-	Monthly float64 `json:"monthly_usd"`
+	Plan       string  `json:"plan"`
+	Hourly     float64 `json:"hourly_usd"`
+	Monthly    float64 `json:"monthly_usd"`
+	TransferGB float64 `json:"transfer_gb,omitempty"`
 }
 
 type vultrOptions struct {
@@ -98,7 +100,7 @@ func (p vultrPlan) offer(region string, policy vultrPolicy) (vultrOffer, bool) {
 	if hourly == nil || monthly == nil || *hourly <= 0 || *monthly <= 0 {
 		return vultrOffer{}, false
 	}
-	return vultrOffer{p.ID, *hourly, *monthly}, true
+	return vultrOffer{Plan: p.ID, Hourly: *hourly, Monthly: *monthly, TransferGB: p.Bandwidth}, true
 }
 
 type vultrCatalogCache struct {

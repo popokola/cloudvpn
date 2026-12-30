@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"net"
 	"net/http"
 	"os"
@@ -187,11 +188,12 @@ func validateProvider(provider string) error {
 
 func (a *dashboard) startSession(w http.ResponseWriter, r *http.Request, u account) {
 	var input struct {
-		Location string
-		Hours    int64
-		Auto     bool
-		Shared   bool
-		RateMbps int `json:"rate_mbps"`
+		Location    string
+		Hours       int64
+		Auto        bool
+		Shared      bool
+		RateMbps    float64 `json:"rate_mbps"`
+		PublicSlots int     `json:"public_slots"`
 	}
 	if !decodeBody(w, r, &input) {
 		return
@@ -208,6 +210,11 @@ func (a *dashboard) startSession(w http.ResponseWriter, r *http.Request, u accou
 		http.Error(w, "Le mode automatique est réservé à l’administrateur sur Linux local.", http.StatusBadRequest)
 		return
 	}
+	if input.PublicSlots < 0 || input.PublicSlots > publicCapacity {
+		http.Error(w, "Un VPN public doit avoir entre 1 et 100 places.", http.StatusBadRequest)
+		return
+	}
+	input.Shared = input.Shared || input.PublicSlots > 0
 	if input.Shared {
 		if !u.Admin || input.Auto {
 			http.Error(w, "Un VPN partagé doit être créé par un administrateur en mode WireGuard.", http.StatusForbidden)
@@ -217,7 +224,11 @@ func (a *dashboard) startSession(w http.ResponseWriter, r *http.Request, u accou
 			http.Error(w, "Les VPN partagés nécessitent une API publique en HTTPS.", http.StatusServiceUnavailable)
 			return
 		}
-		if input.RateMbps < 0 || input.RateMbps > 100 {
+		if input.PublicSlots > 0 && (input.RateMbps < 0.1 || input.RateMbps > publicMaxMbps || math.Round(input.RateMbps*10)/10 != input.RateMbps) {
+			http.Error(w, "Le débit d’un VPN public doit être compris entre 0,1 et 1 000 Mbit/s par client, au dixième près.", http.StatusBadRequest)
+			return
+		}
+		if input.PublicSlots == 0 && (input.RateMbps < 0 || input.RateMbps > 100 || math.Trunc(input.RateMbps) != input.RateMbps) {
 			http.Error(w, "Le débit par client doit être compris entre 1 et 100 Mbit/s.", http.StatusBadRequest)
 			return
 		}
@@ -329,15 +340,15 @@ func (a *dashboard) startSession(w http.ResponseWriter, r *http.Request, u accou
 	var userData string
 	if input.Shared {
 		if input.RateMbps == 0 {
-			input.RateMbps = a.db.Users[u.ID].Preferences.SharedRateMbps
+			input.RateMbps = float64(a.db.Users[u.ID].Preferences.SharedRateMbps)
 			if input.RateMbps == 0 {
 				input.RateMbps = defaultPeerMbps
 			}
 		}
 		token := random() + random()
-		s.Shared = sharedVPN{TokenHash: loginKey(token), RateMbps: input.RateMbps}
+		s.Shared = sharedVPN{TokenHash: loginKey(token), RateMbps: input.RateMbps, PublicSlots: input.PublicSlots}
 		s.ClientPrivate, s.ClientPublic = "", ""
-		userData = sharedBootstrap(serverPrivate, a.agentOrigin, s.Name, token, input.RateMbps)
+		userData = sharedBootstrap(serverPrivate, a.agentOrigin, s.Name, token, input.RateMbps, input.PublicSlots)
 	} else {
 		userData = script(serverPrivate, s.ClientPublic)
 	}
@@ -728,7 +739,7 @@ func (a *dashboard) sessionProfile(w http.ResponseWriter, r *http.Request, user 
 		if profile, ready := a.sharedClientProfile(s, user); ready {
 			return profile, true
 		}
-		for _, peer := range s.Shared.Peers {
+		for _, peer := range s.Shared.peers() {
 			if peer.UserID == user.ID {
 				http.Error(w, "Profil partagé en cours de synchronisation ou indisponible.", http.StatusConflict)
 				return Session{}, false

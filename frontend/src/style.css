@@ -215,6 +215,11 @@ fieldset { min-width: 0 }
 .native-select { appearance: none; padding-inline: 12px 32px }
 .native-select-chevron { position: absolute; inset-inline-end: 14px; top: 50%; width: 7px; height: 7px; border: solid var(--muted-foreground); border-width: 0 1.5px 1.5px 0; transform: translateY(-70%) rotate(45deg); pointer-events: none }
 .create-settings { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px 24px; margin-top: 16px }
+.public-capacity { grid-column: 1 / -1; min-width: 0; border: 1px solid var(--border); border-radius: 8px; padding: 12px 16px }
+.public-capacity legend { padding: 0 6px; font-size: .9rem; font-weight: 600 }
+.public-capacity p { margin: 0 0 8px }
+.public-capacity-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: 12px; margin: 14px 0 }
+.public-capacity-result { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 8px }
 .duration-field { min-width: 0 }
 .duration-field-label { display: block; margin-bottom: 6px; font-size: .875rem; font-weight: 600 }
 .create-confirm { display: flex; align-items: center; justify-content: space-between; gap: 16px; border-top: 1px solid var(--border); margin-top: 20px; padding-top: 16px }
