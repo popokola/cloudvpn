@@ -216,6 +216,12 @@ Les places et les profils sont conservés dans le même stockage que les VPS. La
 
 CloudVPN vérifie automatiquement l’attribution de l’adresse IP. Sur les nouveaux VPS, `cloudvpn-setup.service` retente l’installation après un échec et `cloudvpn-agent.service` réessaie de joindre l’API. Depuis **VPN actifs**, **Vérifier le serveur** distingue l’adresse IP attribuée par le fournisseur du premier contact de l’agent. Si l’agent reste injoignable, consulte `cloud-init status --long` et `sudo journalctl -u cloudvpn-setup -u cloudvpn-agent -u wg-quick@wg0 -n 80 --no-pager` dans la console du VPS.
 
+### VPN publics
+
+Dans **Créer un VPN → Public**, l’administrateur peut créer un VPS sur Linode, Vultr ou Hetzner avec 1 à 100 places et une limite de 0,1 à 1 000 Mbit/s par client, dans chaque sens. Les comptes CloudVPN réservent une place depuis **VPN actifs**, puis activent le profil téléchargé dans WireGuard. **Se déconnecter et libérer la place** invalide le profil côté serveur. Après environ trois minutes sans signe de connexion WireGuard, y compris si le profil n’a jamais été activé, la place est libérée automatiquement. Chaque nouvelle réservation génère un profil.
+
+Avec un débit sortant de référence de 1 000 Mbit/s et un budget de 85 %, le calculateur propose 85 Mbit/s pour 10 connexions ou 8,5 Mbit/s pour 100 connexions si un sens domine. Si un client envoie et télécharge simultanément, les deux flux mobilisent le débit sortant du VPS. Le quota mensuel affiché correspond au plan du fournisseur. Le débit réel dépend du CPU et du réseau, et le quota de transfert peut dépendre de la durée de service et du solde disponible chez le fournisseur.
+
 ## Facturation et expiration
 
 CloudVPN vérifie les échéances toutes les 15 secondes. Il supprime les VPS qu’il gère à la durée demandée ou à 32 jours d’âge, selon la première échéance. En cas d’échec chez le fournisseur, le service retente la suppression. La date de création et l’échéance sont enregistrées avant l’appel au fournisseur, dans Turso si configuré, ou dans `dashboard.json` sur le volume local. Au démarrage, le service traite les échéances dépassées et reprend les suppressions enregistrées. Si le service est arrêté au moment de l’échéance, le VPS reste actif jusqu’à la reprise du traitement.

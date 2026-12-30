@@ -147,13 +147,103 @@ function DestinationList({children}) {
   </>;
 }
 
+const capacityNumber = new Intl.NumberFormat('fr', {maximumFractionDigits: 2});
+const networkReferences = {
+  linode: 'https://techdocs.akamai.com/cloud-computing/docs/shared-cpu-compute-instances',
+  vultr: 'https://docs.vultr.com/support/platform/billing/how-are-bandwidth-caps-calculated',
+  hetzner: 'https://docs.hetzner.com/cloud/technical-details/faq/'
+};
+
+function PublicVPNCapacity({location, offer, capacity, rate, setRate}) {
+  const provider = location.Provider;
+  const network = useQuery(provider === 'vultr' ? null : '/vpn-network?' + new URLSearchParams({
+    provider, region: location.Region
+  }));
+  const plan = provider === 'vultr' ? offer : network.data;
+  const [customSpeed, setCustomSpeed] = useState(null);
+  const [usedPercent, setUsedPercent] = useState('85');
+  const [trafficDirections, setTrafficDirections] = useState('1');
+  const defaultSpeed = plan?.outbound_mbps || (provider === 'hetzner' ? 300 : '');
+  const speed = Number(customSpeed ?? defaultSpeed);
+  const percent = Number(usedPercent);
+  const directions = Number(trafficDirections);
+  const budget = speed > 0 && percent >= 1 && percent <= 100 ? speed * percent / 100 : 0;
+  const suggested = capacity && budget ? Math.min(1000, Math.floor(speed * percent / (10 * capacity * directions)) / 10) : 0;
+  const total = capacity * rate * directions;
+  const transfer = plan?.transfer_bytes || plan?.transfer_gb * 1e9 || 0;
+  const quota = plan?.transfer_bytes
+    ? capacityNumber.format(transfer / 2 ** 40) + ' Tio'
+    : capacityNumber.format(transfer / 1e12) + ' To';
+  const fullSpeedHours = transfer && total ? transfer * 8 / (total * 1e6 * 3600) : 0;
+
+  return <fieldset className="public-capacity">
+    <legend>Calculateur de capacité</legend>
+    <p className="muted">
+      {plan?.plan ? plan.plan + ' · ' : ''}
+      {plan?.outbound_mbps
+        ? capacityNumber.format(plan.outbound_mbps) + ' Mbit/s sortants annoncés.'
+        : provider === 'hetzner'
+          ? 'Hetzner indique environ 300 à 500 Mbit/s sur ses hôtes partagés.'
+          : 'Renseigne le débit sortant mesuré ou annoncé pour ton VPS.'}
+    </p>
+    <p className="muted">
+      {network.pending ? 'Chargement du quota de transfert…'
+        : transfer ? quota + ' de transfert mensuel inclus pour ce plan.'
+          : 'Quota mensuel indisponible pour ce plan.'}{' '}
+      <a href={networkReferences[provider]} target="_blank" rel="noopener noreferrer">Documentation {providerNames[provider]}</a>
+    </p>
+    <div className="public-capacity-fields">
+      <label className="duration-field-label">
+        Débit sortant de référence (Mbit/s)
+        <Input type="number" inputMode="decimal" min="0.1" step="any"
+          value={customSpeed ?? defaultSpeed} onChange={event => setCustomSpeed(event.target.value)}/>
+      </label>
+      <label className="duration-field-label">
+        Part du débit à utiliser (%)
+        <Input type="number" inputMode="numeric" min="1" max="100" step="1"
+          value={usedPercent} onChange={event => setUsedPercent(event.target.value)}/>
+      </label>
+      <label className="duration-field-label">
+        Trafic à pleine vitesse
+        <NativeSelect value={trafficDirections} onChange={event => setTrafficDirections(event.target.value)}>
+          <option value="1">Un sens dominant</option>
+          <option value="2">Envoi et réception simultanés</option>
+        </NativeSelect>
+      </label>
+    </div>
+    {budget > 0 && capacity > 0 && <div className="public-capacity-result">
+      <p role="status">
+        {suggested > 0
+          ? <><strong>{capacityNumber.format(suggested)} Mbit/s par client</strong> conseillés pour {capacity} connexions et un budget de {capacityNumber.format(budget)} Mbit/s.</>
+          : 'Le débit disponible par client est inférieur au minimum de 0,1 Mbit/s.'}
+      </p>
+      {suggested > 0 && <Button variant="outline" type="button" onClick={() => setRate(String(suggested))}>Appliquer ce débit</Button>}
+    </div>}
+    {budget > 0 && total > budget && <p className="hint" role="status">
+      À pleine charge, le réglage choisi demande {capacityNumber.format(total)} Mbit/s, au-delà du budget estimé.
+    </p>}
+    {fullSpeedHours > 0 && <p className="muted">
+      À pleine charge, le quota mensuel entier correspond à environ {capacityNumber.format(fullSpeedHours)} h de trafic continu,
+      hors prorata et consommation déjà utilisée.
+    </p>}
+    <small className="duration-limit">Le débit réel dépend du CPU et du réseau. Le VPS compte l’envoi des clients vers Internet et le renvoi des téléchargements vers les clients dans son débit sortant.</small>
+  </fieldset>;
+}
+
 export function CreatePage({account, defaultRate, platform, locations = [], locationError, reloadLocations, linodeLoading, sessions, draft, setDraft, onCreated}) {
   const create = useMutation();
-  const [shared, setShared] = useState(true);
+  const [vpnType, setVPNType] = useState('shared');
   const [rateMbps, setRateMbps] = useState(String(defaultRate));
-  const useShared = Boolean(platform?.shared_vpn && shared);
-  const rate = Number(rateMbps);
-  const validRate = !useShared || (Number.isInteger(rate) && rate >= 1 && rate <= 100);
+  const [publicRate, setPublicRate] = useState(String(defaultRate));
+  const [publicSlots, setPublicSlots] = useState('10');
+  const useShared = Boolean(platform?.shared_vpn && vpnType !== 'individual');
+  const usePublic = useShared && vpnType === 'public';
+  const rate = Number(usePublic ? publicRate : rateMbps);
+  const capacity = Number(publicSlots);
+  const validCapacity = Number.isInteger(capacity) && capacity >= 1 && capacity <= 100;
+  const validRate = !useShared || (usePublic
+    ? rate >= 0.1 && rate <= 1000 && Math.round(rate * 10) / 10 === rate
+    : Number.isInteger(rate) && rate >= 1 && rate <= 100);
   const [step, setStep] = useState(1);
   const [sort, setSort] = useState('region');
   const stepHeading = useRef(null);
@@ -255,7 +345,7 @@ export function CreatePage({account, defaultRate, platform, locations = [], loca
     ? '/vultr/offers?' + new URLSearchParams({location: selected.ID})
     : null);
   const quote = valid ? vultrQuote(pricing.data, hours) : null;
-  const canCreate = selected && valid && validRate && sessions.data && !atLimit && !create.pending
+  const canCreate = selected && valid && validRate && (!usePublic || validCapacity) && sessions.data && !atLimit && !create.pending
     && (!isVultr || (quote?.allowed && !pricing.pending && !pricing.error));
   const durationPresets = [1, 2, 4, 24].filter(duration => duration <= account.max_hours);
 
@@ -270,7 +360,10 @@ export function CreatePage({account, defaultRate, platform, locations = [], loca
       }
       if (!canCreate) return;
       create.run(async () => {
-        await api('/sessions', {method: 'POST', body: {location: selected.ID, hours, auto: mode === 'local', shared: useShared, rate_mbps: useShared ? rate : 0}});
+        await api('/sessions', {method: 'POST', body: {
+          location: selected.ID, hours, auto: mode === 'local', shared: useShared,
+          rate_mbps: useShared ? rate : 0, public_slots: usePublic ? capacity : 0
+        }});
         onCreated();
       });
     }}>
@@ -362,12 +455,15 @@ export function CreatePage({account, defaultRate, platform, locations = [], loca
           <div className="vpn-type-picker">
             <h2 id="vpn-type-title">Type de VPN</h2>
             <ButtonGroup className="vpn-type-options" aria-labelledby="vpn-type-title" aria-describedby="vpn-type-help">
-              <Button aria-pressed={useShared} disabled={!platform?.shared_vpn} onClick={() => setShared(true)}>Partagé · 5 places</Button>
-              <Button aria-pressed={!useShared} onClick={() => setShared(false)}>Individuel · 1 profil</Button>
+              <Button aria-pressed={useShared && !usePublic} disabled={!platform?.shared_vpn} onClick={() => setVPNType('shared')}>Partagé · 5 places</Button>
+              <Button aria-pressed={usePublic} disabled={!platform?.shared_vpn} onClick={() => setVPNType('public')}>Public</Button>
+              <Button aria-pressed={!useShared} onClick={() => setVPNType('individual')}>Individuel · 1 profil</Button>
             </ButtonGroup>
             <p id="vpn-type-help" className="muted">{!platform?.shared_vpn
               ? 'La création d’un VPN partagé nécessite une API CloudVPN publique en HTTPS.'
-              : useShared
+              : usePublic
+                ? 'Les comptes CloudVPN peuvent rejoindre ce serveur. Les places inactives sont libérées automatiquement.'
+                : useShared
                 ? 'Les clients peuvent rejoindre ce serveur, ou tu peux leur attribuer une place.'
                 : 'Ce serveur est réservé à ton profil WireGuard.'}</p>
           </div>
@@ -403,12 +499,21 @@ export function CreatePage({account, defaultRate, platform, locations = [], loca
                 Maximum {maxAmount} {duration.unit === '24' ? 'j' : 'h'} · suppression prévue une minute avant l’échéance
               </small>
             </div>
+            {usePublic && <label className="duration-field duration-field-label">
+              Connexions simultanées maximum
+              <Input type="number" inputMode="numeric" min="1" max="100" step="1" required
+                value={publicSlots} onChange={event => setPublicSlots(event.target.value)}/>
+            </label>}
             {useShared && <label className="duration-field duration-field-label">
               Débit maximal par client (Mbit/s)
-              <Input type="number" inputMode="numeric" min="1" max="100" step="1" required
-                value={rateMbps} onChange={event => setRateMbps(event.target.value)} aria-describedby="shared-rate-help"/>
+              <Input type="number" inputMode={usePublic ? 'decimal' : 'numeric'}
+                min={usePublic ? 0.1 : 1} max={usePublic ? 1000 : 100} step={usePublic ? 0.1 : 1} required
+                value={usePublic ? publicRate : rateMbps} onChange={event => (usePublic ? setPublicRate : setRateMbps)(event.target.value)}
+                aria-describedby="shared-rate-help"/>
               <small id="shared-rate-help" className="duration-limit">Même limite en envoi et en réception.</small>
             </label>}
+            {usePublic && selected && <PublicVPNCapacity key={selected.ID} location={selected} offer={quote}
+              capacity={validCapacity ? capacity : 0} rate={validRate ? rate : 0} setRate={setPublicRate}/>}
             {!useShared && platform?.automatic && <label className="duration-field duration-field-label">Mode de connexion
               <NativeSelect value={mode} onChange={event => update({mode: event.target.value})}>
                 <option value="mobile">Importer dans WireGuard</option>

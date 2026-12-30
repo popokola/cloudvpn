@@ -169,7 +169,9 @@ func wireGuardScript(priv, pub, packages string) string {
 		"PostDown = iptables -D FORWARD -i wg0 -d 169.254.0.0/16 -j DROP\n"
 	if pub == "" {
 		isolation += "PostUp = iptables -I FORWARD -i wg0 -o wg0 -j DROP; iptables -I INPUT -i wg0 -j DROP\n" +
-			"PostDown = iptables -D FORWARD -i wg0 -o wg0 -j DROP; iptables -D INPUT -i wg0 -j DROP\n"
+			"PostDown = iptables -D FORWARD -i wg0 -o wg0 -j DROP; iptables -D INPUT -i wg0 -j DROP\n" +
+			"PostUp = ip6tables -I INPUT -i wg0 -j DROP; ip6tables -I FORWARD -i wg0 -j DROP\n" +
+			"PostDown = ip6tables -D INPUT -i wg0 -j DROP; ip6tables -D FORWARD -i wg0 -j DROP\n"
 		// Shared clients can reach the public internet but not cloud metadata or private networks.
 		for _, network := range []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10"} {
 			isolation += fmt.Sprintf("PostUp = iptables -I FORWARD -i wg0 -d %s -j DROP\n", network)

@@ -31,6 +31,7 @@ var linodeCityLabels = map[string]string{
 type linodeCatalogSnapshot struct {
 	locations []Location
 	prices    locationPrices
+	network   vpnNetwork
 }
 
 type linodeCatalogCache struct {
@@ -95,6 +96,8 @@ type linodeRate struct {
 
 type linodeTypePrice struct {
 	Price        linodeRate
+	TransferGB   float64 `json:"transfer"`
+	OutboundMbps int     `json:"network_out"`
 	RegionPrices []struct {
 		ID string
 		linodeRate
@@ -197,7 +200,9 @@ func buildLinodeCatalog(regions []linodeCatalogRegion, availability []linodeAvai
 		locations = append(locations, city)
 	}
 	slices.SortFunc(locations, func(a, b Location) int { return strings.Compare(a.Name, b.Name) })
-	return &linodeCatalogSnapshot{locations: locations, prices: prices}
+	return &linodeCatalogSnapshot{locations: locations, prices: prices, network: vpnNetwork{
+		Plan: plan, OutboundMbps: price.OutboundMbps, TransferGB: price.TransferGB,
+	}}
 }
 
 func linodeLocationPrices() (locationPrices, error) {

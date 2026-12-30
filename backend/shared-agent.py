@@ -10,19 +10,21 @@ import urllib.request
 INTERFACE = "wg0"
 POLL_SECONDS = 5
 MAX_OFFLINE_SECONDS = 120
+PUBLIC_IDLE_SECONDS = 180
+KEY_PATTERN = re.compile(r"[A-Za-z0-9+/]{43}=")
 
 
 def run(*args, **kwargs):
     return subprocess.run(args, check=True, timeout=10, text=True, **kwargs)
 
 
-def configure_shaper(rate, device, outbound=False):
+def configure_shaper(rate, capacity, device, outbound=False):
     subprocess.run(("tc", "qdisc", "del", "dev", device, "root"), capture_output=True, timeout=10)
     run("tc", "qdisc", "add", "dev", device, "root", "handle", "1:", "htb")
-    for slot in range(1, 6):
+    limit = f"{round(rate * 1000)}kbit"
+    for slot in range(1, capacity + 1):
         class_id = f"1:{slot}"
         client_ip = f"10.77.0.{slot + 1}/32"
-        limit = f"{rate}mbit"
         run("tc", "class", "add", "dev", device, "parent", "1:", "classid",
             class_id, "htb", "rate", limit, "ceil", limit, "quantum", "1514")
         queue = ("tc", "qdisc", "add", "dev", device, "parent", class_id, "handle", f"{slot + 10}:")
@@ -30,7 +32,7 @@ def configure_shaper(rate, device, outbound=False):
             run(*queue, "fq_codel", "limit", "256", capture_output=True)
         except subprocess.CalledProcessError:
             # Keep a short queue on kernels without FQ-CoDel. HTB still enforces the ceiling.
-            packets = max(4, min(128, rate * 5 // 3))
+            packets = max(4, min(128, int(rate * 5 // 3)))
             run(*queue, "pfifo", "limit", str(packets))
             if slot == 1:
                 print(f"FQ-CoDel indisponible sur {device}. Utilisation d’une file FIFO courte.", flush=True)
@@ -49,29 +51,65 @@ def configure_shaper(rate, device, outbound=False):
             run(*classifier, "u32", "match", "ip", "dst", client_ip, "flowid", class_id)
 
 
-def configure_limits(rate):
+def configure_limits(rate, capacity):
     # HTB enforces the rate. Each peer gets its own queue.
     routes = json.loads(run("ip", "-j", "-4", "route", "show", "default", capture_output=True).stdout)
-    configure_shaper(rate, INTERFACE)
-    configure_shaper(rate, routes[0]["dev"], outbound=True)
+    configure_shaper(rate, capacity, INTERFACE)
+    configure_shaper(rate, capacity, routes[0]["dev"], outbound=True)
 
 
-def apply_peers(base, peers):
+def apply_peers(base, peers, capacity):
     configuration = base
     for peer in peers:
         slot, key = peer["slot"], peer["public_key"]
-        if not isinstance(slot, int) or slot not in range(1, 6) or not re.fullmatch(r"[A-Za-z0-9+/]{43}=", key):
+        if not isinstance(slot, int) or slot not in range(1, capacity + 1) or not KEY_PATTERN.fullmatch(key):
             raise ValueError("Invalid peer")
         configuration += f"\n[Peer]\nPublicKey = {key}\nAllowedIPs = 10.77.0.{slot + 1}/32, fd77::{slot + 1}/128\n"
     run("wg", "syncconf", INTERFACE, "/dev/stdin", input=configuration, capture_output=True)
 
 
-def sync(settings, applied):
+def forget_flows(source):
+    result = subprocess.run(
+        ("conntrack", "-D", "-f", "ipv4", "--orig-src", source),
+        capture_output=True, timeout=10, text=True, env={"LC_ALL": "C", "PATH": "/usr/sbin:/usr/bin"},
+    )
+    if result.returncode and not (result.returncode == 1 and " 0 flow entries have been deleted" in result.stderr):
+        result.check_returncode()
+
+
+def reconcile(base, before, after, capacity, public):
+    if public:
+        next_keys = {peer["public_key"] for peer in after}
+        retained = [peer for peer in before if peer["public_key"] in next_keys]
+        if len(retained) != len(before):
+            apply_peers(base, retained, capacity)
+            for peer in before:
+                if peer["public_key"] not in next_keys:
+                    forget_flows(f'10.77.0.{peer["slot"] + 1}')
+    apply_peers(base, after, capacity)
+
+
+def idle_peers(installed_since):
+    if not installed_since:
+        return []
+    now = time.time()
+    handshakes = dict(
+        line.split() for line in run("wg", "show", INTERFACE, "latest-handshakes", capture_output=True).stdout.splitlines()
+    )
+    return [
+        key for key, since in installed_since.items()
+        if key in handshakes and now - max(since, int(handshakes[key])) >= PUBLIC_IDLE_SECONDS
+    ]
+
+
+def sync(settings, applied, expired=None):
     request = urllib.request.Request(
         settings["url"] + "?applied=" + applied,
+        data=None if expired is None else json.dumps({"expired": expired}).encode(),
         headers={
             "Authorization": "Bearer " + settings["token"],
             "User-Agent": "CloudVPN-Agent/1.0",
+            "Content-Type": "application/json",
         },
     )
     # A provisioned control-plane URL is fixed. Never forward the bearer token to a redirect.
@@ -86,26 +124,38 @@ def sync(settings, applied):
 def main():
     with open("/etc/cloudvpn/agent.json", encoding="utf-8") as file:
         settings = json.load(file)
+    public = settings.get("public_slots", 0) > 0
+    capacity = settings["public_slots"] if public else 5
     base = run("wg-quick", "strip", INTERFACE, capture_output=True).stdout
-    apply_peers(base, [])
-    configure_limits(settings["rate_mbps"])
+    apply_peers(base, [], capacity)
+    if public:
+        forget_flows("10.77.0.0/24")
+    configure_limits(settings["rate_mbps"], capacity)
     applied, deadline = "", 0
+    installed, installed_since = [], {}
     while True:
         try:
-            desired = sync(settings, applied)
+            desired = sync(settings, applied, idle_peers(installed_since) if public else None)
             expires = datetime.datetime.fromisoformat(desired["expires"]).timestamp()
             if expires <= time.time():
-                apply_peers(base, [])
-                applied = ""
+                reconcile(base, installed, [], capacity, public)
+                applied, installed, installed_since = "", [], {}
             elif desired["revision"] != applied:
-                apply_peers(base, desired["peers"])
+                reconcile(base, installed, desired["peers"], capacity, public)
+                installed = desired["peers"]
+                if public:
+                    now = time.time()
+                    installed_since = {
+                        peer["public_key"]: installed_since.get(peer["public_key"], now)
+                        for peer in installed
+                    }
                 applied = desired["revision"]
             deadline = time.monotonic() + min(MAX_OFFLINE_SECONDS, max(0, expires - time.time()))
         except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
             closed = isinstance(error, urllib.error.HTTPError) and error.code in (404, 410)
             if applied and (closed or time.monotonic() >= deadline):
-                apply_peers(base, [])
-                applied = ""
+                reconcile(base, installed, [], capacity, public)
+                applied, installed, installed_since = "", [], {}
             reason = f"HTTP {error.code}" if isinstance(error, urllib.error.HTTPError) else type(error).__name__
             print(f"Synchronisation CloudVPN indisponible ({reason}).", flush=True)
         time.sleep(POLL_SECONDS)

@@ -25,6 +25,7 @@ const iconPaths = {
   history: 'M3 12a9 9 0 1 1 2.64 6.36M3 5v7h7m2-4v4l3 2',
   balance: 'M20 8V5H5a2 2 0 0 0 0 4h15a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7m19 5h-5a2 2 0 0 0 0 4h5',
   settings: 'M4 7h16M4 17h16M8 4v6m8 4v6',
+  external: 'M13 5h6v6m0-6-9 9m7-1v6H5V7h6',
   sidebar: 'M6 4h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3Zm2 4v8'
 };
 
@@ -68,6 +69,12 @@ function Sidebar({account, view, theme, setTheme, onLogout, loggingOut, compact,
     {!close && <RailIcon name={id}/>}
     <span className="nav-label">{label}</span>
   </a>;
+  const otaLink = close => <a className={close ? 'menu-action' : 'nav-button'}
+    href="https://ota-cloudvpn.c6x.dev/admin" target="_blank" rel="noopener noreferrer" onClick={close}
+    aria-label="Tableau de bord OTA (nouvel onglet)" title={!close && compact ? 'Tableau de bord OTA' : undefined}>
+    {!close && <RailIcon name="external"/>}
+    <span className="nav-label">Tableau de bord OTA</span>
+  </a>;
   const toggleLabel = compact ? 'Déplier le menu latéral' : 'Replier le menu latéral';
 
   return <aside className="rail" aria-label="Tableau de bord">
@@ -85,6 +92,7 @@ function Sidebar({account, view, theme, setTheme, onLogout, loggingOut, compact,
       {account.admin && <div className="admin-nav">
         <p>Administration</p>
         {adminLinks.map(([id, label]) => nav(id, label))}
+        {otaLink()}
       </div>}
     </nav>
     <Popover label={account.admin ? "Compte et administration" : "Options du compte"} trigger={<>
@@ -102,6 +110,7 @@ function Sidebar({account, view, theme, setTheme, onLogout, loggingOut, compact,
         {account.admin && <nav className="mobile-admin" aria-label="Administration">
           <p>Administration</p>
           {adminLinks.map(([id, label]) => nav(id, label, close))}
+          {otaLink(close)}
         </nav>}
         <ThemePicker theme={theme} setTheme={setTheme}/>
         <div className="menu-divider"/>

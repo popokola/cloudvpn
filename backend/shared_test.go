@@ -158,6 +158,66 @@ func TestSharedAssignmentRevocationAndSlotReuse(t *testing.T) {
 	}
 }
 
+func TestPublicVPNReleasesAndReusesLastSlot(t *testing.T) {
+	a, owner, other, _, server, token := sharedFixture(t)
+	server.Shared.PublicSlots = publicCapacity
+	server.Shared.RateMbps = 8.5
+	for slot := 0; slot < publicCapacity-1; slot++ {
+		id := fmt.Sprintf("public-%d", slot)
+		a.db.Users[id] = account{ID: id, Email: id + "@example.net"}
+		server.Shared.PublicPeers[slot] = sharedPeer{UserID: id, PublicKey: id}
+	}
+	a.db.Sessions[server.Name] = server
+	report := func(revision, expiredKey string) *httptest.ResponseRecorder {
+		body := fmt.Sprintf(`{"expired":[%q]}`, expiredKey)
+		r := httptest.NewRequest(http.MethodPost, "http://"+a.host+"/api/shared-agent/"+server.Name+"?applied="+revision, strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		a.handler().ServeHTTP(w, r)
+		return w
+	}
+	if got := report("", "").Code; got != http.StatusOK {
+		t.Fatalf("public agent registration returned %d", got)
+	}
+	base := "/api/sessions/" + server.Name
+	if got := dashboardRequest(a, owner.ID, http.MethodPost, base+"/join", "{}").Code; got != http.StatusAccepted {
+		t.Fatalf("join of last available slot returned %d", got)
+	}
+	if got := dashboardRequest(a, other.ID, http.MethodPost, base+"/join", "{}").Code; got != http.StatusConflict {
+		t.Fatalf("full VPN accepted an additional client: %d", got)
+	}
+	saved := a.db.Sessions[server.Name]
+	peer := saved.Shared.PublicPeers[publicCapacity-1]
+	_, revision := a.desiredPeers(saved)
+	if got := report(revision, "").Code; got != http.StatusOK {
+		t.Fatalf("applying peer list returned %d", got)
+	}
+	if got := dashboardRequest(a, owner.ID, http.MethodGet, base+"/config", ""); got.Code != http.StatusOK ||
+		!strings.Contains(got.Body.String(), "10.77.0.101/32") {
+		t.Fatalf("last public slot did not receive its profile: %d", got.Code)
+	}
+	if got := report(revision, peer.PublicKey); got.Code != http.StatusOK || strings.Contains(got.Body.String(), peer.PublicKey) {
+		t.Fatalf("expired peer remained in the agent's desired list: %d", got.Code)
+	}
+	if got := dashboardRequest(a, owner.ID, http.MethodGet, base+"/config", "").Code; got != http.StatusNotFound {
+		t.Fatalf("expired client could still fetch its profile: %d", got)
+	}
+	if got := dashboardRequest(a, other.ID, http.MethodPost, base+"/join", "{}").Code; got != http.StatusAccepted {
+		t.Fatalf("the next client could not claim the expired slot: %d", got)
+	}
+	if got := report(revision, peer.PublicKey).Code; got != http.StatusOK {
+		t.Fatalf("retry of an old agent report failed: %d", got)
+	}
+	replacement := a.db.Sessions[server.Name].Shared.PublicPeers[publicCapacity-1]
+	if replacement.UserID != other.ID || replacement.PublicKey == peer.PublicKey {
+		t.Fatal("reuse failed to issue a fresh key or an old report affected the replacement")
+	}
+	ref := fmt.Sprintf(`{"ref":%q}`, loginKey(replacement.PublicKey))
+	if got := dashboardRequest(a, other.ID, http.MethodDelete, base+"/peers/100", ref).Code; got != http.StatusNoContent {
+		t.Fatalf("explicit disconnect returned %d", got)
+	}
+}
+
 func TestSharedVPNRetriesIPAndWaitsForAgent(t *testing.T) {
 	a, owner, _, admin, server, token := sharedFixture(t)
 	server.ID, server.IP, server.Status = "delayed-id", "", "error"

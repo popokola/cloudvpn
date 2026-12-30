@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -14,15 +15,26 @@ import (
 
 const (
 	sharedCapacity  = 5
+	publicCapacity  = 100
+	publicMaxMbps   = 1000
 	defaultPeerMbps = 10
 	agentFreshness  = 45 * time.Second
 )
 
 // The fixed array makes slot allocation, snapshots and rollback deterministic.
 type sharedVPN struct {
-	TokenHash string                     `json:"token_hash,omitempty"`
-	RateMbps  int                        `json:"rate_mbps,omitempty"`
-	Peers     [sharedCapacity]sharedPeer `json:"peers"`
+	TokenHash   string                     `json:"token_hash,omitempty"`
+	RateMbps    float64                    `json:"rate_mbps,omitempty"`
+	Peers       [sharedCapacity]sharedPeer `json:"peers"`
+	PublicSlots int                        `json:"public_slots,omitempty"`
+	PublicPeers [publicCapacity]sharedPeer `json:"public_peers,omitzero"`
+}
+
+func (s *sharedVPN) peers() []sharedPeer {
+	if s.PublicSlots > 0 {
+		return s.PublicPeers[:min(s.PublicSlots, publicCapacity)]
+	}
+	return s.Peers[:]
 }
 
 type sharedPeer struct {
@@ -45,8 +57,9 @@ var sharedAgentScript string
 func (s Session) shared() bool { return s.Shared.TokenHash != "" }
 
 func (a *dashboard) desiredPeers(s Session) ([]agentPeer, string) {
-	peers := make([]agentPeer, 0, sharedCapacity)
-	for index, peer := range s.Shared.Peers {
+	slots := s.Shared.peers()
+	peers := make([]agentPeer, 0, len(slots))
+	for index, peer := range slots {
 		if user, ok := a.db.Users[peer.UserID]; ok && !user.Disabled {
 			peers = append(peers, agentPeer{Slot: index + 1, PublicKey: peer.PublicKey})
 		}
@@ -63,13 +76,18 @@ func (a *dashboard) sharedReady(s Session, now time.Time) bool {
 		(a.turso == nil || a.turso.blocked == nil)
 }
 
-func sharedBootstrap(private, origin, name, agentToken string, rate int) string {
+func sharedBootstrap(private, origin, name, agentToken string, rate float64, publicSlots int) string {
 	settings, _ := json.Marshal(map[string]any{
-		"url":       origin + "/api/shared-agent/" + name,
-		"token":     agentToken,
-		"rate_mbps": rate,
+		"url":          origin + "/api/shared-agent/" + name,
+		"token":        agentToken,
+		"rate_mbps":    rate,
+		"public_slots": publicSlots,
 	})
-	setup := wireGuardScript(private, "", " python3 iproute2 ca-certificates") + `
+	packages := " python3 iproute2 ca-certificates"
+	if publicSlots > 0 {
+		packages += " conntrack"
+	}
+	setup := wireGuardScript(private, "", packages) + `
 systemctl enable cloudvpn-agent.service
 systemctl --no-block start cloudvpn-agent.service
 touch /etc/cloudvpn/setup.done
@@ -158,6 +176,34 @@ func (a *dashboard) syncSharedAgent(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "VPN fermé.", http.StatusGone)
 		return
 	}
+	if s.Shared.PublicSlots > 0 {
+		var report struct {
+			Expired []string `json:"expired"`
+		}
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		if !decodeBody(w, r, &report) {
+			return
+		}
+		previous := s
+		changed := false
+		for slot, peer := range s.Shared.peers() {
+			if peer.PublicKey != "" && slices.Contains(report.Expired, peer.PublicKey) {
+				s.Shared.peers()[slot] = sharedPeer{}
+				changed = true
+			}
+		}
+		if changed {
+			a.db.Sessions[s.Name] = s
+			if err := a.save(); err != nil {
+				a.db.Sessions[s.Name] = previous
+				a.serverError(w, err)
+				return
+			}
+		}
+	}
 	peers, revision := a.desiredPeers(s)
 	applied := r.URL.Query().Get("applied")
 	if applied != revision {
@@ -190,6 +236,10 @@ func (a *dashboard) joinSharedVPN(w http.ResponseWriter, r *http.Request, user a
 	}
 	target := current
 	if input.Email != "" {
+		if s.Shared.PublicSlots > 0 {
+			http.Error(w, "Chaque client doit rejoindre lui-même ce VPN public.", http.StatusBadRequest)
+			return
+		}
 		if !current.Admin {
 			http.Error(w, "Seul un administrateur peut attribuer une place.", http.StatusForbidden)
 			return
@@ -201,7 +251,7 @@ func (a *dashboard) joinSharedVPN(w http.ResponseWriter, r *http.Request, user a
 		}
 	}
 	free := -1
-	for slot, peer := range s.Shared.Peers {
+	for slot, peer := range s.Shared.peers() {
 		if peer.UserID == target.ID {
 			w.WriteHeader(http.StatusAccepted)
 			return
@@ -220,7 +270,7 @@ func (a *dashboard) joinSharedVPN(w http.ResponseWriter, r *http.Request, user a
 		return
 	}
 	previous := s
-	s.Shared.Peers[free] = sharedPeer{UserID: target.ID, PrivateKey: private, PublicKey: public}
+	s.Shared.peers()[free] = sharedPeer{UserID: target.ID, PrivateKey: private, PublicKey: public}
 	a.db.Sessions[s.Name] = s
 	if err := a.save(); err != nil {
 		a.db.Sessions[s.Name] = previous
@@ -232,7 +282,7 @@ func (a *dashboard) joinSharedVPN(w http.ResponseWriter, r *http.Request, user a
 
 func (a *dashboard) removeSharedPeer(w http.ResponseWriter, r *http.Request, user account) {
 	slot, err := strconv.Atoi(r.PathValue("slot"))
-	if err != nil || slot < 1 || slot > sharedCapacity {
+	if err != nil || slot < 1 {
 		http.NotFound(w, r)
 		return
 	}
@@ -248,8 +298,13 @@ func (a *dashboard) removeSharedPeer(w http.ResponseWriter, r *http.Request, use
 		http.Error(w, "Connexion requise.", http.StatusUnauthorized)
 		return
 	}
-	peer := s.Shared.Peers[slot-1]
-	if !ok || !s.shared() || peer.UserID == "" || (!current.Admin && peer.UserID != user.ID) {
+	slots := s.Shared.peers()
+	if !ok || !s.shared() || slot > len(slots) {
+		http.NotFound(w, r)
+		return
+	}
+	peer := slots[slot-1]
+	if peer.UserID == "" || (!current.Admin && peer.UserID != user.ID) {
 		http.NotFound(w, r)
 		return
 	}
@@ -259,7 +314,7 @@ func (a *dashboard) removeSharedPeer(w http.ResponseWriter, r *http.Request, use
 		return
 	}
 	previous := s
-	s.Shared.Peers[slot-1] = sharedPeer{}
+	slots[slot-1] = sharedPeer{}
 	a.db.Sessions[s.Name] = s
 	if err := a.save(); err != nil {
 		a.db.Sessions[s.Name] = previous
@@ -273,10 +328,10 @@ func (a *dashboard) removeSharedPeer(w http.ResponseWriter, r *http.Request, use
 func (a *dashboard) revokeSharedPeers(userID string) map[string]Session {
 	previous := make(map[string]Session)
 	for name, session := range a.db.Sessions {
-		for slot, peer := range session.Shared.Peers {
+		for slot, peer := range session.Shared.peers() {
 			if peer.UserID == userID {
 				previous[name] = session
-				session.Shared.Peers[slot] = sharedPeer{}
+				session.Shared.peers()[slot] = sharedPeer{}
 				a.db.Sessions[name] = session
 				break
 			}
@@ -286,9 +341,10 @@ func (a *dashboard) revokeSharedPeers(userID string) map[string]Session {
 }
 
 type sharedVPNView struct {
+	Public   bool             `json:"public,omitempty"`
 	Capacity int              `json:"capacity"`
 	Used     int              `json:"used"`
-	RateMbps int              `json:"rate_mbps"`
+	RateMbps float64          `json:"rate_mbps"`
 	Ready    bool             `json:"ready"`
 	Phase    string           `json:"phase,omitempty"`
 	CanCheck bool             `json:"can_check,omitempty"`
@@ -306,7 +362,7 @@ type sharedPeerView struct {
 func (a *dashboard) sharedView(s Session, user account) *sharedVPNView {
 	now := time.Now()
 	view := &sharedVPNView{
-		Capacity: sharedCapacity, RateMbps: s.Shared.RateMbps, Ready: a.sharedReady(s, now),
+		Public: s.Shared.PublicSlots > 0, Capacity: len(s.Shared.peers()), RateMbps: s.Shared.RateMbps, Ready: a.sharedReady(s, now),
 		CanCheck: user.Admin && s.ID != "" && s.DeleteBy == "" && a.jobs[s.Name] != "delete" && s.effectiveExpiry().After(now),
 	}
 	if !view.Ready {
@@ -321,7 +377,7 @@ func (a *dashboard) sharedView(s Session, user account) *sharedVPNView {
 			view.Phase = "waiting-agent"
 		}
 	}
-	for index, peer := range s.Shared.Peers {
+	for index, peer := range s.Shared.peers() {
 		if peer.UserID == "" {
 			continue
 		}
@@ -346,7 +402,7 @@ func (a *dashboard) sharedClientProfile(s Session, user account) (Session, bool)
 	if a.agents[s.Name].Applied != desired {
 		return Session{}, false
 	}
-	for index, peer := range s.Shared.Peers {
+	for index, peer := range s.Shared.peers() {
 		if peer.UserID == user.ID {
 			s.ProfileSlot, s.ClientPrivate, s.ClientPublic = index+1, peer.PrivateKey, peer.PublicKey
 			return s, true
