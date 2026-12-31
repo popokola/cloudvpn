@@ -56,6 +56,31 @@ function PublicLimits({shared, path, reload}) {
   </form>;
 }
 
+function AttachmentAddress({session, reload}) {
+  const update = useMutation();
+  const [editing, setEditing] = useState(false);
+  if (!editing) return <Button onClick={() => setEditing(true)}>Modifier l’adresse IP</Button>;
+  return <form className="fields" onSubmit={event => {
+    event.preventDefault();
+    const ip = new FormData(event.currentTarget).get('ip');
+    update.run(async () => {
+      await api('/attachments/' + encodeURIComponent(session.name) + '/address', {
+        method: 'PATCH', body: {ip}
+      });
+      setEditing(false);
+      reload();
+    });
+  }}>
+    <label>IPv4 publique du VPS<Input name="ip" defaultValue={session.ip} required autoFocus/></label>
+    <p className="muted">Les clients CloudVPN utiliseront cette adresse à leur prochaine connexion. Les profils WireGuard importés devront être téléchargés à nouveau.</p>
+    <Feedback {...update.notice}/>
+    <div className="session-actions">
+      <Button type="submit" variant="primary" disabled={update.pending}>Enregistrer l’adresse</Button>
+      <Button type="button" disabled={update.pending} onClick={() => setEditing(false)}>Annuler</Button>
+    </div>
+  </form>;
+}
+
 function SessionCard({session, location, macImport, reload, admin}) {
   const opening = useMutation();
   const deletion = useMutation();
@@ -202,6 +227,8 @@ function SessionCard({session, location, macImport, reload, admin}) {
         })}>{qr ? 'Masquer le QR privé' : 'Afficher le QR privé'}</Button>
       </>}
       {admin && shared?.public && <PublicLimits shared={shared} path={path} reload={reload}/>}
+      {admin && session.attached && !session.busy && !['deleting', 'cleanup-error'].includes(session.status) &&
+        <AttachmentAddress session={session} reload={reload}/>}
       {(!shared || admin) && <Button variant={rejected ? 'outline' : 'danger'}
         disabled={session.busy || session.status === 'deleting' || deletion.pending}
         onClick={() => {

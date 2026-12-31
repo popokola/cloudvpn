@@ -44,6 +44,64 @@ func attachmentCommand(origin, name, token string, port int) string {
 		shellArgument(command), shellArgument(origin+"/api/attachments/installer"))
 }
 
+func parseAttachmentIPv4(value string) (netip.Addr, bool) {
+	address, err := netip.ParseAddr(strings.TrimSpace(value))
+	return address, err == nil && address.Is4() && address.IsGlobalUnicast() &&
+		!address.IsPrivate() && !carrierNAT.Contains(address)
+}
+
+func (a *dashboard) updateAttachmentAddress(w http.ResponseWriter, r *http.Request, user account) {
+	var input struct{ IP string }
+	if !decodeBody(w, r, &input) {
+		return
+	}
+	address, valid := parseAttachmentIPv4(input.IP)
+	if !valid {
+		http.Error(w, "Renseigne l’adresse IPv4 publique du VPS.", http.StatusBadRequest)
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	admin := a.db.Users[user.ID]
+	if !admin.Admin || admin.Disabled {
+		http.Error(w, "Accès administrateur requis.", http.StatusForbidden)
+		return
+	}
+	name := r.PathValue("name")
+	current, ok := a.db.Sessions[name]
+	if !ok || !current.attached() {
+		http.NotFound(w, r)
+		return
+	}
+	now := time.Now()
+	if current.DeleteBy != "" || a.jobs[name] != "" || !current.effectiveExpiry().After(now) {
+		http.Error(w, "Ce rattachement ne peut plus être modifié.", http.StatusConflict)
+		return
+	}
+	if current.IP == address.String() {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	for otherName, other := range a.db.Sessions {
+		if otherName != name && other.attached() && other.IP == address.String() &&
+			other.Shared.AttachedPort == current.Shared.AttachedPort && other.effectiveExpiry().After(now) {
+			http.Error(w, "Un autre rattachement utilise déjà cette adresse et ce port.", http.StatusConflict)
+			return
+		}
+	}
+	updated := current
+	updated.IP = address.String()
+	a.db.Sessions[name] = updated
+	a.record(updated, "attachment-address-updated", admin.Email)
+	if err := a.save(); err != nil {
+		a.db.Sessions[name] = current
+		a.undoEvent()
+		a.serverError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (a *dashboard) createAttachment(w http.ResponseWriter, r *http.Request, user account) {
 	var input struct {
 		Label, IP   string
@@ -55,8 +113,8 @@ func (a *dashboard) createAttachment(w http.ResponseWriter, r *http.Request, use
 		return
 	}
 	input.Label = strings.TrimSpace(input.Label)
-	address, err := netip.ParseAddr(strings.TrimSpace(input.IP))
-	if err != nil || !address.Is4() || !address.IsGlobalUnicast() || address.IsPrivate() || carrierNAT.Contains(address) {
+	address, valid := parseAttachmentIPv4(input.IP)
+	if !valid {
 		http.Error(w, "Renseigne l’adresse IPv4 publique du VPS.", http.StatusBadRequest)
 		return
 	}
