@@ -18,6 +18,16 @@ export type VpnSession = {
   status: string;
   expires: string;
   profile?: string;
+  attached?: boolean;
+  shared?: {
+    public?: boolean;
+    capacity: number;
+    used: number;
+    rate_mbps: number;
+    ready: boolean;
+    my_slot?: number;
+    my_ref?: string;
+  };
 };
 
 export class APIError extends Error {
@@ -59,7 +69,15 @@ export const api = {
     return (await request('/login', 'POST', {email: email.trim(), password})).json();
   },
   async sessions(): Promise<VpnSession[]> {
-    return (await request('/sessions')).json();
+    return (await request('/sessions?shared=1')).json();
+  },
+  async membership(session: VpnSession): Promise<void> {
+    const path = '/sessions/' + encodeURIComponent(session.name);
+    if (session.shared?.my_slot) {
+      await request(path + '/peers/' + session.shared.my_slot, 'DELETE', {ref: session.shared.my_ref});
+    } else {
+      await request(path + '/join', 'POST', {});
+    }
   },
   async logout(): Promise<void> {
     await request('/logout', 'POST');

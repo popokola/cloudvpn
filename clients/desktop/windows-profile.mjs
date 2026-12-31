@@ -15,17 +15,19 @@ export async function decodeProfileQR(png) {
   return jsQR(new Uint8ClampedArray(image.toBitmap()), width, height)?.data;
 }
 
-export function checkedProfile(text, serverIP) {
+export function checkedProfile(text, serverIP, attached = false, port = 51820) {
   const clean = typeof text === 'string' ? text.replaceAll('\r\n', '\n').trim() : '';
   const key = '[A-Za-z0-9+/]{43}=';
+  const subnet = attached ? '78' : '77';
   const pattern = new RegExp(
     '^\\[Interface\\]\\nPrivateKey = ' + key +
-    '\\nAddress = 10\\.77\\.0\\.([0-9]{1,3})/32, fd77::\\1/128\\nDNS = 1\\.1\\.1\\.1\\n\\n' +
+    '\\nAddress = 10\\.' + subnet + '\\.0\\.([0-9]{1,3})/32, fd' + subnet + '::\\1/128\\nDNS = 1\\.1\\.1\\.1\\n\\n' +
     '\\[Peer\\]\\nPublicKey = ' + key +
-    '\\nEndpoint = ([0-9.]+):51820\\nAllowedIPs = 0\\.0\\.0\\.0/0, ::/0\\nPersistentKeepalive = 25$'
+    '\\nEndpoint = ([0-9.]+):([1-9][0-9]{0,4})\\nAllowedIPs = 0\\.0\\.0\\.0/0, ::/0\\nPersistentKeepalive = 25$'
   );
   const match = pattern.exec(clean);
-  if (!match || !isIPv4(serverIP) || match[2] !== serverIP || Number(match[1]) < 2 || Number(match[1]) > 254) {
+  if (!match || Number(match[3]) !== (attached ? port : 51820) || port > 65535 ||
+      !isIPv4(serverIP) || match[2] !== serverIP || Number(match[1]) < 2 || Number(match[1]) > 254) {
     throw new Error('Le profil reçu est incomplet ou ne correspond pas au VPS sélectionné.');
   }
   for (const [, value] of clean.matchAll(/^(?:Private|Public)Key = (.+)$/gm)) {

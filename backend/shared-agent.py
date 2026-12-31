@@ -117,10 +117,10 @@ def idle_peers(installed_since):
     ]
 
 
-def sync(settings, applied, expired=None):
+def sync(settings, applied, expired=None, limits=None):
     request = urllib.request.Request(
         settings["url"] + "?applied=" + applied,
-        data=None if expired is None else json.dumps({"expired": expired}).encode(),
+        data=None if expired is None else json.dumps({"expired": expired, "limits": limits}).encode(),
         headers={
             "Authorization": "Bearer " + settings["token"],
             "User-Agent": "CloudVPN-Agent/1.0",
@@ -151,16 +151,24 @@ def main():
     if public:
         forget_flows(f"{IPV4_PREFIX}.0/24")
     configure_limits(settings["rate_mbps"], capacity, attached)
+    limits = {"public_slots": capacity, "rate_mbps": settings["rate_mbps"]}
     applied, deadline = "", 0
     installed, installed_since = [], {}
     while True:
         try:
-            desired = sync(settings, applied, idle_peers(installed_since) if public else None)
+            desired = sync(settings, applied, idle_peers(installed_since) if public else None, limits)
             expires = datetime.datetime.fromisoformat(desired["expires"]).timestamp()
             if expires <= time.time():
                 reconcile(base, installed, [], capacity, public)
                 applied, installed, installed_since = "", [], {}
-            elif desired["revision"] != applied:
+            elif desired["revision"] != applied or (public and desired["limits"] != limits):
+                if public and desired["limits"] != limits:
+                    # Keep clients off the interface while rebuilding traffic controls.
+                    reconcile(base, installed, [], capacity, public)
+                    installed, applied, limits = [], "", None
+                    capacity = desired["limits"]["public_slots"]
+                    configure_limits(desired["limits"]["rate_mbps"], capacity, attached)
+                    limits = desired["limits"]
                 reconcile(base, installed, desired["peers"], capacity, public)
                 installed = desired["peers"]
                 if public:

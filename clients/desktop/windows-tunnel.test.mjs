@@ -50,6 +50,30 @@ test('switches on one relay and waits for handshake and stop confirmation', asyn
   assert.equal((await stopping).status, 'disconnected');
 });
 
+test('joins an attached public VPN and releases its slot after disconnect', async () => {
+  const {vpn, relay, api, reply} = fixture();
+  const session = {name: 'cvpn-test', attached: true, port: 51821, shared: {public: true, ready: true},
+    ip: '192.0.2.1', destination: 'Paris', expires: '9999-01-01T00:00:00Z'};
+  api.sessions = async () => [session];
+  api.join = async name => {
+    assert.equal(name, session.name);
+    session.shared.my_slot = 1;
+    session.profile = 'public.conf';
+  };
+  let released;
+  api.release = async profile => { released = profile.name; };
+  api.profile = async () => configuration.replace('10.77.', '10.78.').replace('fd77', 'fd78').replace(':51820', ':51821');
+  const data = once(relay.stdin, 'data');
+  const connecting = vpn.connect(session.name);
+  assert.equal(JSON.parse((await data)[0]).configuration, await api.profile());
+  reply('connected');
+  await connecting;
+  const stopping = vpn.disconnect();
+  reply('disconnected');
+  await stopping;
+  assert.equal(released, session.name);
+});
+
 test('rejects unknown profiles and cancels in-flight fetch at logout', async () => {
   const {vpn, launches} = fixture();
   await assert.rejects(vpn.connect('c'), /indisponible/);

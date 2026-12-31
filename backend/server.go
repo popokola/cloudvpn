@@ -261,6 +261,11 @@ func (a *dashboard) handler() http.Handler {
 	mux.HandleFunc("GET /api/attachments/installer", serveAttachedInstaller)
 	mux.HandleFunc("POST /api/attachments/{name}/enroll", a.enrollAttachment)
 	mux.HandleFunc("DELETE /api/sessions/{name}", a.authenticated(false, a.stopSession))
+	mux.HandleFunc("PATCH /api/sessions/{name}/limits", a.authenticated(true, a.updatePublicLimits))
+	mux.HandleFunc("GET /api/attachments/agent.py", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Write([]byte(sharedAgentScript))
+	})
 	mux.HandleFunc("POST /api/sessions/{name}/join", a.authenticated(false, a.joinSharedVPN))
 	mux.HandleFunc("DELETE /api/sessions/{name}/peers/{slot}", a.authenticated(false, a.removeSharedPeer))
 	mux.HandleFunc("GET /api/shared-agent/{name}", a.syncSharedAgent)

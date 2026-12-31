@@ -20,6 +20,42 @@ function ExpiryCountdown({expires}) {
   return <p className="muted">Suppression prévue dans <time role="timer" dateTime={`PT${remaining}S`}>{digits}</time></p>;
 }
 
+function PublicLimits({shared, path, reload}) {
+  const save = useMutation();
+  const [editing, setEditing] = useState(false);
+  if (!shared.limits_status) return null;
+  if (shared.limits_status === 'upgrade') return <details>
+    <summary>Mettre à jour l’agent pour modifier les limites</summary>
+    <p>Exécute cette commande en SSH une fois sur ce VPS. L’agent CloudVPN redémarrera.</p>
+    <textarea readOnly className="field attachment-command" aria-label="Mise à jour de l’agent" value={shared.upgrade_command}
+      onFocus={event => event.target.select()}/>
+    <Button onClick={() => save.run(() => navigator.clipboard.writeText(shared.upgrade_command), 'Commande copiée.')}>Copier la commande</Button>
+    <Feedback {...save.notice}/>
+  </details>;
+  if (shared.limits_status === 'pending') return <p role="status">Application des limites sur le VPS…</p>;
+  if (!editing) return <Button onClick={() => setEditing(true)}>Modifier les limites</Button>;
+  return <form className="fields" onSubmit={event => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    save.run(async () => {
+      await api(path + '/limits', {method: 'PATCH', body: {
+        public_slots: Number(data.get('capacity')), rate_mbps: Number(data.get('rate'))
+      }});
+      setEditing(false);
+      reload();
+    });
+  }}>
+    <label>Places simultanées<Input name="capacity" type="number" min="1" max="100" required defaultValue={shared.capacity}/></label>
+    <label>Débit par client et par sens (Mbit/s)<Input name="rate" type="number" min="0.1" max="1000" step="0.1" required defaultValue={shared.rate_mbps}/></label>
+    <small>La mise à jour peut interrompre brièvement le trafic du VPN public.</small>
+    <Feedback {...save.notice}/>
+    <div className="session-actions">
+      <Button type="submit" variant="primary" disabled={save.pending}>Appliquer</Button>
+      <Button disabled={save.pending} onClick={() => setEditing(false)}>Annuler</Button>
+    </div>
+  </form>;
+}
+
 function SessionCard({session, location, macImport, reload, admin}) {
   const opening = useMutation();
   const deletion = useMutation();
@@ -80,7 +116,7 @@ function SessionCard({session, location, macImport, reload, admin}) {
   }
   const rejected = session.status === 'create-rejected';
   const awaitingEnrollment = session.status === 'awaiting-enrollment';
-  const details = [session.owner, session.ip,
+  const details = [!session.attached && session.owner, session.ip,
     session.created_at && (session.attached ? 'Ajouté le ' : 'Créé le ') + date.format(new Date(session.created_at)),
     (!session.attached || awaitingEnrollment) && (awaitingEnrollment ? 'Commande valable jusqu’au ' : 'Expire le ') +
       date.format(new Date(session.expires))].filter(Boolean);
@@ -108,12 +144,13 @@ function SessionCard({session, location, macImport, reload, admin}) {
     </div>}
     {admin && shared?.peers?.length > 0 && <ul className="shared-peers" aria-label="Clients de ce VPN">
       {shared.peers.map(peer => <li key={peer.ref}>
-        <span>{peer.email}</span>
+        <span>Place {peer.slot} · {peer.email}</span>
         <Button variant="ghost" disabled={membership.pending || session.busy}
           aria-label={'Libérer la place de ' + peer.email}
           onClick={() => leave(peer.slot, peer.ref, 'Retirer ' + peer.email + ' de ce VPN et désactiver son profil ?')}>Libérer</Button>
       </li>)}
     </ul>}
+    {admin && shared?.public && <PublicLimits shared={shared} path={path} reload={reload}/>}
     <Feedback message={session.error} error/>
     {canCheck && <p className="hint">{startupHint}</p>}
     {canCheck && <Feedback message={checkMessage}/>}
@@ -246,9 +283,10 @@ function ClientSettings({defaultRate, saveDefaultRate, sharedAvailable, hasShare
   </Card>;
 }
 
-export function SessionsPage({account, sessions, platform, defaultRate, saveDefaultRate, locations = []}) {
+export function SessionsPage({account, sessions, platform, defaultRate, saveDefaultRate, locations = [], initialDetail, clearDetail}) {
   const [mode, setMode] = useState('list');
-  const [detail, setDetail] = useState(null);
+  const [detail, setDetail] = useState(initialDetail);
+  useEffect(() => { if (initialDetail) clearDetail(null); }, [initialDetail, clearDetail]);
   useLayoutEffect(() => {
     if (mode !== 'list' || !detail) return;
     const target = document.getElementById('vpn-' + detail);

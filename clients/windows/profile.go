@@ -11,23 +11,27 @@ import (
 // allow wg-quick hooks, extra peers, or caller-selected routes in LocalSystem.
 var profilePattern = regexp.MustCompile(`^\[Interface\]
 PrivateKey = [a-zA-Z0-9+/]{43}=
-Address = 10\.77\.0\.([0-9]{1,3})/32, fd77::([0-9]{1,3})/128
+Address = 10\.(77|78)\.0\.([0-9]{1,3})/32, fd(77|78)::([0-9]{1,3})/128
 DNS = 1\.1\.1\.1
 
 \[Peer\]
 PublicKey = [a-zA-Z0-9+/]{43}=
-Endpoint = ([0-9.]+):51820
+Endpoint = ([0-9.]+):([1-9][0-9]{0,4})
 AllowedIPs = 0\.0\.0\.0/0, ::/0
 PersistentKeepalive = 25
 $`)
 
 func validProfile(s string) bool {
 	fields := profilePattern.FindStringSubmatch(s)
-	if fields == nil || fields[1] != fields[2] {
+	if fields == nil || fields[1] != fields[3] || fields[2] != fields[4] {
 		return false
 	}
-	slot, _ := strconv.Atoi(fields[1])
-	addr, err := netip.ParseAddr(fields[3])
+	port, _ := strconv.Atoi(fields[6])
+	if port > 65535 || (fields[1] == "77" && port != 51820) {
+		return false
+	}
+	slot, _ := strconv.Atoi(fields[2])
+	addr, err := netip.ParseAddr(fields[5])
 	return slot >= 2 && slot <= 254 && err == nil && addr.Is4() && addr.IsGlobalUnicast() && !addr.IsPrivate()
 }
 

@@ -222,7 +222,13 @@ Dans **Créer un VPN → Public**, l’administrateur peut créer un VPS sur Lin
 
 Avec un débit sortant de référence de 1 000 Mbit/s et un budget de 85 %, le calculateur propose 85 Mbit/s pour 10 connexions ou 8,5 Mbit/s pour 100 connexions si un sens domine. Si un client envoie et télécharge simultanément, les deux flux mobilisent le débit sortant du VPS. Le quota mensuel affiché correspond au plan du fournisseur. Le débit réel dépend du CPU et du réseau, et le quota de transfert peut dépendre de la durée de service et du solde disponible chez le fournisseur.
 
+Dans **VPN actifs → Modifier les limites**, change les places et le débit à tout moment. Si une place supprimée est occupée, la réduction est refusée. L’agent confirme l’application après une possible brève interruption du trafic public. Pour un ancien agent, exécute une seule fois la commande SSH proposée sur la fiche du VPS.
+
+Windows réserve une place publique à la connexion et la libère à la déconnexion. Sur iOS et Android, réserve ta place dans l’application puis ouvre le tableau de bord pour importer le profil dans WireGuard.
+
 ### Rattacher un VPS existant
+
+Garde la page de rattachement ouverte pendant l’installation. Dès que l’agent est prêt, elle ouvre automatiquement la [fiche du VPS dans VPN actifs](docs/cloudvpn-ready.png).
 
 Dans **Administration → Rattacher un VPS**, saisis le nom, l’IPv4 publique, le port UDP, le nombre de places et le débit par client. Ouvre le port dans le pare-feu de l’hébergeur, puis copie la commande dans une session SSH sur le VPS Debian ou Ubuntu, avec les droits root ou sudo. Le jeton d’inscription expire au bout de 15 minutes et ne peut servir qu’une fois. L’agent utilise ensuite une autre authentification pour joindre l’API CloudVPN en HTTPS.
 
