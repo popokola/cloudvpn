@@ -21,6 +21,12 @@ PersistentKeepalive = 25
 	if !validProfile(p) {
 		t.Fatal("valid profile rejected")
 	}
+	attached := strings.NewReplacer("10.77.", "10.78.", "fd77", "fd78", ":51820", ":51821").Replace(p)
+	if !validProfile(attached) || validProfile(strings.Replace(attached, "fd78", "fd77", 1)) ||
+		validProfile(strings.Replace(attached, ":51821", ":65536", 1)) ||
+		validProfile(strings.Replace(p, ":51820", ":51821", 1)) {
+		t.Fatal("incorrect attached profile subnet or port validation")
+	}
 	for _, bad := range []string{p + "PostUp = x\n", strings.Replace(p, "DNS", "PreUp = x\nDNS", 1), strings.Replace(p, "192.0.2.1", "127.0.0.1", 1), strings.Replace(p, "::2", "::3", 1), p + p} {
 		if validProfile(bad) {
 			t.Fatal("accepted invalid profile")

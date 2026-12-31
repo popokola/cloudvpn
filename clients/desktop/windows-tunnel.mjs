@@ -76,6 +76,14 @@ export function windowsTunnel(api, launch = () => spawn(
   }
 
   let preparing = null;
+  let publicProfile;
+  async function releasePublicSlot() {
+    const previous = publicProfile;
+    publicProfile = null;
+    if (previous) await api.release(previous).catch(() => {
+      // The server also reclaims the slot when handshakes stop.
+    });
+  }
   return {
     status: () => preparing ?? state,
     async pollProfiles() {
@@ -94,15 +102,32 @@ export function windowsTunnel(api, launch = () => spawn(
       preparing = {status: 'checking'};
       const attempt = generation;
       try {
-        const profile = (await api.sessions()).find(p => p.name === name && p.profile && !p.busy);
+        const findSession = async () => (await api.sessions()).find(p => p.name === name && !p.busy);
+        let profile = await findSession();
+        if (generation !== attempt) throw new Error('Connexion annulée.');
+        if (!profile?.profile && profile?.shared?.ready) {
+          if (!profile.shared.my_slot) await api.join(name);
+          const deadline = Date.now() + 30000;
+          do {
+            if (generation !== attempt) throw new Error('Connexion annulée.');
+            profile = await findSession();
+            if (!profile?.shared?.my_slot || profile.profile) break;
+            await new Promise(resolve => setTimeout(resolve, 1500));
+          } while (Date.now() < deadline);
+        }
+        if (!profile?.profile) throw new Error('Ce VPN est indisponible ou en cours de synchronisation.');
         const expires = Date.parse(profile?.expires);
         if (!(expires > Date.now())) throw new Error('Ce VPN est indisponible ou expiré.');
         if (generation !== attempt) throw new Error('Connexion annulée.');
         preparing = {status: 'downloading', destination: profile.destination};
         const downloaded = await api.profile(name, decodeProfileQR);
-        const configuration = checkedProfile(downloaded, profile.ip);
+        const configuration = checkedProfile(downloaded, profile.ip, profile.attached, profile.port);
         if (generation !== attempt || expires <= Date.now()) throw new Error('Connexion annulée.');
-        return command(profile, configuration, expires);
+        return command(profile, configuration, expires).then(result => {
+          if (publicProfile?.name !== name) void releasePublicSlot();
+          publicProfile = profile.shared?.public ? profile : null;
+          return result;
+        });
       } finally {
         preparing = null;
       }
@@ -118,7 +143,9 @@ export function windowsTunnel(api, launch = () => spawn(
         return state;
       }
       if (!relay && state.status === 'disconnected') return state;
-      return command();
+      const result = await command();
+      await releasePublicSlot();
+      return result;
     },
     dispose() { generation++; close(); }
   };

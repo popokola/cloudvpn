@@ -8,7 +8,7 @@ import Statistics from './Statistics.jsx';
 
 const client = window.cloudvpn;
 const date = new Intl.DateTimeFormat('fr-FR', {dateStyle: 'medium', timeStyle: 'short'});
-const providerNames = {vultr: 'Vultr', linode: 'Linode', hetzner: 'Hetzner'};
+const providerNames = {vultr: 'Vultr', linode: 'Linode', hetzner: 'Hetzner', external: 'VPS rattaché'};
 
 function Login({onLogin, notice, onRetrySession}) {
   const [pending, setPending] = useState(false);
@@ -58,7 +58,8 @@ function VPNChoices({sessions, selectedName, onSelect}) {
       <span className="globe" aria-hidden="true"/>
       <span className="vpn-description">
         <strong>{session.destination}</strong>
-        <span className="muted">{providerNames[session.provider] || session.provider} · {session.shared ? 'VPN partagé' : 'VPN individuel'}</span>
+        <span className="muted">{providerNames[session.provider] || session.provider} · {session.shared?.public ? 'VPN public' : session.shared ? 'VPN partagé' : 'VPN individuel'}</span>
+        {session.shared && <span className="muted">{session.shared.used}/{session.shared.capacity} places occupées · {session.shared.rate_mbps} Mbit/s</span>}
       </span>
       <input type="radio" name="vpn" value={session.name}
         checked={selectedName === session.name} onChange={() => onSelect(session.name)}/>
@@ -138,7 +139,7 @@ function ConnectionStatus({selected}) {
     {selected && <div className="selected-profile" aria-live="polite">
       <span className="muted">Profil sélectionné</span>
       <strong>{selected.destination}</strong>
-      <span className="muted">Expire le {date.format(new Date(selected.expires))}</span>
+      {!selected.attached && <span className="muted">Expire le {date.format(new Date(selected.expires))}</span>}
     </div>}
   </section>;
 }
@@ -227,8 +228,11 @@ function Dashboard({account, rememberError, onLogout, updates}) {
         return;
       }
       const now = Date.now();
-      const available = profiles.filter(session =>
-        session.profile && !session.busy && Date.parse(session.expires) > now);
+      const available = profiles.filter(session => {
+        const shared = session.shared;
+        const joinable = client.tunnel && shared?.ready && (shared.my_slot || shared.used < shared.capacity);
+        return (session.profile || joinable) && !session.busy && Date.parse(session.expires) > now;
+      });
       setSessions(available);
       setSelectedName(name => available.some(session => session.name === name) ? name : '');
       setSessionsError('');

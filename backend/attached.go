@@ -98,9 +98,10 @@ func (a *dashboard) createAttachment(w http.ResponseWriter, r *http.Request, use
 		return
 	}
 	reply(w, struct {
+		Name    string    `json:"name"`
 		Command string    `json:"command"`
 		Expires time.Time `json:"expires"`
-	}{attachmentCommand(a.agentOrigin, s.Name, token, input.Port), s.Expires})
+	}{s.Name, attachmentCommand(a.agentOrigin, s.Name, token, input.Port), s.Expires})
 }
 
 func serveAttachedInstaller(w http.ResponseWriter, _ *http.Request) {

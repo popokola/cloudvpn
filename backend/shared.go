@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"crypto/subtle"
 	_ "embed"
 	"encoding/base64"
@@ -43,7 +44,17 @@ type sharedPeer struct {
 	UserID, PrivateKey, PublicKey string
 }
 
+type publicLimits struct {
+	Slots int     `json:"public_slots"`
+	Rate  float64 `json:"rate_mbps"`
+}
+
+func (s Session) limits() publicLimits {
+	return publicLimits{s.Shared.PublicSlots, s.Shared.RateMbps}
+}
+
 type agentState struct {
+	Limits   publicLimits
 	LastSeen time.Time
 	Applied  string
 }
@@ -178,9 +189,11 @@ func (a *dashboard) syncSharedAgent(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "VPN fermé.", http.StatusGone)
 		return
 	}
+	var running publicLimits
 	if s.Shared.PublicSlots > 0 {
 		var report struct {
-			Expired []string `json:"expired"`
+			Limits  publicLimits `json:"limits"`
+			Expired []string     `json:"expired"`
 		}
 		if r.Method != http.MethodPost {
 			w.WriteHeader(http.StatusMethodNotAllowed)
@@ -189,6 +202,7 @@ func (a *dashboard) syncSharedAgent(w http.ResponseWriter, r *http.Request) {
 		if !decodeBody(w, r, &report) {
 			return
 		}
+		running = report.Limits
 		previous := s
 		changed := false
 		for slot, peer := range s.Shared.peers() {
@@ -211,12 +225,13 @@ func (a *dashboard) syncSharedAgent(w http.ResponseWriter, r *http.Request) {
 	if applied != revision {
 		applied = ""
 	}
-	a.agents[s.Name] = agentState{LastSeen: time.Now(), Applied: applied}
+	a.agents[s.Name] = agentState{LastSeen: time.Now(), Applied: applied, Limits: running}
 	reply(w, struct {
-		Peers    []agentPeer `json:"peers"`
-		Revision string      `json:"revision"`
-		Expires  time.Time   `json:"expires"`
-	}{peers, revision, s.effectiveExpiry()})
+		Limits   publicLimits `json:"limits"`
+		Peers    []agentPeer  `json:"peers"`
+		Revision string       `json:"revision"`
+		Expires  time.Time    `json:"expires"`
+	}{s.limits(), peers, revision, s.effectiveExpiry()})
 }
 
 func (a *dashboard) joinSharedVPN(w http.ResponseWriter, r *http.Request, user account) {
@@ -343,16 +358,18 @@ func (a *dashboard) revokeSharedPeers(userID string) map[string]Session {
 }
 
 type sharedVPNView struct {
-	Public   bool             `json:"public,omitempty"`
-	Capacity int              `json:"capacity"`
-	Used     int              `json:"used"`
-	RateMbps float64          `json:"rate_mbps"`
-	Ready    bool             `json:"ready"`
-	Phase    string           `json:"phase,omitempty"`
-	CanCheck bool             `json:"can_check,omitempty"`
-	MySlot   int              `json:"my_slot,omitempty"`
-	MyRef    string           `json:"my_ref,omitempty"`
-	Peers    []sharedPeerView `json:"peers,omitempty"`
+	LimitsStatus   string           `json:"limits_status,omitempty"`
+	UpgradeCommand string           `json:"upgrade_command,omitempty"`
+	Public         bool             `json:"public,omitempty"`
+	Capacity       int              `json:"capacity"`
+	Used           int              `json:"used"`
+	RateMbps       float64          `json:"rate_mbps"`
+	Ready          bool             `json:"ready"`
+	Phase          string           `json:"phase,omitempty"`
+	CanCheck       bool             `json:"can_check,omitempty"`
+	MySlot         int              `json:"my_slot,omitempty"`
+	MyRef          string           `json:"my_ref,omitempty"`
+	Peers          []sharedPeerView `json:"peers,omitempty"`
 }
 
 type sharedPeerView struct {
@@ -366,6 +383,18 @@ func (a *dashboard) sharedView(s Session, user account) *sharedVPNView {
 	view := &sharedVPNView{
 		Public: s.Shared.PublicSlots > 0, Capacity: len(s.Shared.peers()), RateMbps: s.Shared.RateMbps, Ready: a.sharedReady(s, now),
 		CanCheck: user.Admin && s.ID != "" && s.DeleteBy == "" && a.jobs[s.Name] != "delete" && s.effectiveExpiry().After(now),
+	}
+	if user.Admin && view.Public && view.Ready {
+		running := a.agents[s.Name].Limits
+		switch {
+		case running.Slots == 0:
+			view.LimitsStatus = "upgrade"
+			view.UpgradeCommand = agentUpgradeCommand(a.agentOrigin, s.attached())
+		case running != s.limits():
+			view.LimitsStatus = "pending"
+		default:
+			view.LimitsStatus = "applied"
+		}
 	}
 	if !view.Ready {
 		switch {
@@ -411,4 +440,55 @@ func (a *dashboard) sharedClientProfile(s Session, user account) (Session, bool)
 		}
 	}
 	return Session{}, false
+}
+
+func agentUpgradeCommand(origin string, attached bool) string {
+	path, unit := "/usr/local/sbin/cloudvpn-agent.py", "cloudvpn-agent.service"
+	if attached {
+		path, unit = "/etc/cloudvpn-attached/agent.py", "cloudvpn-attached-agent.service"
+	}
+	const script = `set -eu; test -f "$1"; f=$(mktemp "$1.XXXXXX"); trap 'rm -f -- "$f"' EXIT; curl -fsS --proto =https --max-time 30 "$2" -o "$f"; printf '%s  %s\n' "$3" "$f" | sha256sum --check; mv "$f" "$1"; systemctl restart "$4"`
+	return `(if [ "$(id -u)" -eq 0 ]; then set -- bash; else set -- sudo bash; fi; "$@" -c ` + shellArgument(script) + " cloudvpn " + path + " " + shellArgument(origin+"/api/attachments/agent.py") + " " + fmt.Sprintf("%x", sha256.Sum256([]byte(sharedAgentScript))) + " " + unit + ")"
+}
+
+func (a *dashboard) updatePublicLimits(w http.ResponseWriter, r *http.Request, user account) {
+	var limits publicLimits
+	if !decodeBody(w, r, &limits) {
+		return
+	}
+	if !validPublicVPNSettings(limits.Slots, limits.Rate) {
+		http.Error(w, "Choisis 1 à 100 places et 0,1 à 1 000 Mbit/s par client.", 400)
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	admin := a.db.Users[user.ID]
+	if !admin.Admin || admin.Disabled {
+		http.Error(w, "Accès administrateur requis.", 403)
+		return
+	}
+	s, ok := a.db.Sessions[r.PathValue("name")]
+	if !ok || s.Shared.PublicSlots == 0 {
+		http.NotFound(w, r)
+		return
+	}
+	if !a.sharedReady(s, time.Now()) || a.agents[s.Name].Limits.Slots == 0 {
+		http.Error(w, "L’agent doit être à jour et connecté.", 409)
+		return
+	}
+	for _, peer := range s.Shared.PublicPeers[limits.Slots:] {
+		if peer.UserID != "" {
+			http.Error(w, "Une place au-delà de cette limite est occupée. Libère-la avant de réduire la capacité.", 409)
+			return
+		}
+	}
+	previous := s
+	s.Shared.PublicSlots, s.Shared.RateMbps = limits.Slots, limits.Rate
+	a.db.Sessions[s.Name] = s
+	if err := a.save(); err != nil {
+		a.db.Sessions[s.Name] = previous
+		a.serverError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

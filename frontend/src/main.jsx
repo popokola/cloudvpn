@@ -147,6 +147,7 @@ function Dashboard({account, setAccount, theme, setTheme}) {
   const destinations = [...(locations.data || []), ...(linodeLocations.data || [])];
   const usingLinode = preferences.draft.provider === 'linode';
   const sessions = useQuery('/sessions?shared=1', 3000);
+  const [attachedName, setAttachedName] = useState(null);
   const logout = useMutation();
 
   return <div className="dashboard" data-compact={compact}>
@@ -164,9 +165,9 @@ function Dashboard({account, setAccount, theme, setTheme}) {
           sessions.reload();
           location.hash = 'sessions';
         }}/>}
-      {view === 'sessions' && <SessionsPage account={account} sessions={sessions} defaultRate={defaultRate} saveDefaultRate={saveDefaultRate}
+      {view === 'sessions' && <SessionsPage account={account} sessions={sessions} initialDetail={attachedName} clearDetail={setAttachedName} defaultRate={defaultRate} saveDefaultRate={saveDefaultRate}
         platform={platform.data} locations={destinations}/>}
-      {view === 'attach' && account.admin && <AttachPage platform={platform.data} defaultRate={defaultRate} onCreated={sessions.reload}/>}
+      {view === 'attach' && account.admin && <AttachPage platform={platform.data} defaultRate={defaultRate} sessions={sessions} onReady={setAttachedName}/>}
       {view === 'statistics' && <StatisticsPage admin={account.admin}/>}
       {view === 'profile' && <ProfilePage account={account} onAccount={setAccount}/>}
       {view === 'accounts' && <AccountsPage account={account}/>}

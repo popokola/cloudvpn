@@ -3,6 +3,7 @@ import {useEffect, useMemo, useState, type ReactNode} from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
+  Linking,
   Platform,
   Pressable,
   RefreshControl,
@@ -112,12 +113,13 @@ function Login({styles, theme, onLogin}: {
   </KeyboardAvoidingView>;
 }
 
-function Sessions({account, sessions, error, refreshing, onRefresh, onLogout, loggingOut, theme, styles}: {
+function Sessions({account, sessions, error, refreshing, onRefresh, onMembership, onLogout, loggingOut, theme, styles}: {
   account: Account;
   sessions: VpnSession[] | null;
   error: string;
   refreshing: boolean;
   onRefresh: () => void;
+  onMembership: (session: VpnSession) => void;
   onLogout: () => void;
   loggingOut: boolean;
   theme: Theme;
@@ -146,10 +148,25 @@ function Sessions({account, sessions, error, refreshing, onRefresh, onLogout, lo
     {sessions?.map(session => <View key={session.name} style={styles.card}>
       <View style={styles.sessionHeading}>
         <Text style={styles.sessionTitle}>{session.destination}</Text>
-        <Text style={styles.badge}>{labels[session.status] ?? session.status}</Text>
+        <Text style={styles.badge}>{session.shared
+          ? session.shared.public ? 'VPN public' : 'VPN partagé'
+          : labels[session.status] ?? session.status}</Text>
       </View>
-      <Text style={styles.muted}>{session.provider === 'linode' ? 'Linode' : session.provider === 'hetzner' ? 'Hetzner' : 'Vultr'}</Text>
-      <Text style={styles.muted}>Expire le {date.format(new Date(session.expires))}</Text>
+      <Text style={styles.muted}>{session.attached ? 'VPS rattaché' : session.provider === 'linode' ? 'Linode' : session.provider === 'hetzner' ? 'Hetzner' : 'Vultr'}</Text>
+      {!session.attached && <Text style={styles.muted}>Expire le {date.format(new Date(session.expires))}</Text>}
+      {session.shared && <>
+        <Text style={styles.muted}>{session.shared.used}/{session.shared.capacity} places occupées · {session.shared.rate_mbps} Mbit/s</Text>
+        {!session.shared.ready ? <Text style={styles.muted}>Serveur indisponible</Text>
+          : session.shared.my_slot ? <Text style={styles.muted}>{session.profile ? 'Profil disponible' : 'Synchronisation du profil…'}</Text>
+          : session.shared.used >= session.shared.capacity ? <Text style={styles.muted}>Serveur complet</Text> : null}
+        {session.profile && <Action styles={styles} onPress={() => Linking.openURL('https://cloudvpn.c6x.dev/#sessions')}>
+          Ouvrir le tableau de bord pour importer le profil
+        </Action>}
+        {Boolean(session.shared.my_slot || (session.shared.ready && session.shared.used < session.shared.capacity)) &&
+          <Action styles={styles} disabled={refreshing || loggingOut} onPress={() => onMembership(session)}>
+            {session.shared.my_slot ? 'Libérer ma place' : 'Rejoindre le VPN'}
+          </Action>}
+      </>}
     </View>)}
     {sessions?.some(session => session.profile) ? <Text style={styles.muted}>
       La connexion au tunnel sera disponible dans une version avec le module VPN natif.
@@ -195,11 +212,12 @@ function CloudVPN() {
     return () => { active = false; };
   }, [account]);
 
-  async function refresh() {
+  async function refresh(membership?: VpnSession) {
     if (refreshing || loggingOut || (!sessions && !error)) return;
     setRefreshing(true);
     setError('');
     try {
+      if (membership) await api.membership(membership);
       setSessions(await api.sessions());
     } catch (error) {
       if (error instanceof APIError && error.status === 401) {
@@ -212,6 +230,12 @@ function CloudVPN() {
       setRefreshing(false);
     }
   }
+
+  useEffect(() => {
+    if (!account || !sessions || refreshing || loggingOut || error) return;
+    const timer = setTimeout(() => refresh(), sessions.some(s => s.shared?.my_slot && !s.profile) ? 3000 : 15000);
+    return () => clearTimeout(timer);
+  }, [account, sessions, refreshing, loggingOut, error]);
 
   async function logout() {
     if (loggingOut || refreshing) return;
@@ -248,7 +272,7 @@ function CloudVPN() {
       setSessions(null);
       setAccount(result);
     }}/> : <Sessions
-      account={account} sessions={sessions} error={error} refreshing={refreshing} onRefresh={refresh}
+      account={account} sessions={sessions} error={error} refreshing={refreshing} onRefresh={() => refresh()} onMembership={refresh}
       theme={theme} styles={styles} onLogout={logout} loggingOut={loggingOut}
     />}
   </SafeAreaView>;

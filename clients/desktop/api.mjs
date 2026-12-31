@@ -88,10 +88,10 @@ export class CloudVPNAPI {
     await this.#accept(response, session);
   }
 
-  async #authenticated(path, timeout, body) {
+  async #authenticated(path, timeout, body, method = body ? 'POST' : 'GET') {
     const session = this.#session;
     if (!session) throw Object.assign(new Error('Ta connexion a expiré.'), {status: 401});
-    const request = cookie => this.#request(path, {timeout, method: body ? 'POST' : 'GET', body, headers: {Cookie: cookie}});
+    const request = cookie => this.#request(path, {timeout, method, body, headers: {Cookie: cookie}});
     const cookie = session.cookie;
     try {
       try {
@@ -147,6 +147,16 @@ export class CloudVPNAPI {
 
   async sessions() {
     return (await this.#authenticated('/sessions?shared=1')).json();
+  }
+
+  async join(name) {
+    if (!sessionName.test(name)) throw new Error('Session CloudVPN invalide.');
+    await this.#authenticated('/sessions/' + name + '/join', 15000, {});
+  }
+
+  async release({name, shared}) {
+    if (!sessionName.test(name) || !Number.isInteger(shared.my_slot)) return;
+    await this.#authenticated('/sessions/' + name + '/peers/' + shared.my_slot, 5000, {ref: shared.my_ref}, 'DELETE');
   }
 
   async profile(name, decodeQR) {

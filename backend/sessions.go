@@ -39,6 +39,7 @@ type sessionView struct {
 	Busy        bool           `json:"busy"`
 	PingMS      float64        `json:"ping_ms,omitempty"`
 	Shared      *sharedVPNView `json:"shared,omitempty"`
+	Port        int            `json:"port,omitempty"`
 	Attached    bool           `json:"attached,omitempty"`
 }
 
@@ -114,12 +115,12 @@ func (a *dashboard) listSessions(w http.ResponseWriter, r *http.Request, u accou
 			Name: name, Destination: destination(session), Provider: session.Provider,
 			Status: session.Status, Error: session.Error, IP: session.IP, Created: session.Created, Expires: session.effectiveExpiry(),
 			Busy: job != "", PingMS: session.PingMS,
-			Attached: session.attached(),
+			Attached: session.attached(), Port: session.Shared.AttachedPort,
 		}
 		if job == "delete" {
 			view.Status = "deleting"
 		}
-		if u.Admin {
+		if u.Admin && !session.attached() {
 			view.Owner = a.db.Users[session.OwnerID].Email
 		}
 		if session.shared() {

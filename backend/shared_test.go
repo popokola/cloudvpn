@@ -277,3 +277,46 @@ func TestSharedVPNRetriesIPAndWaitsForAgent(t *testing.T) {
 		t.Fatal("a late agent should make the VPS available without another provider creation")
 	}
 }
+
+func TestPublicLimitsRequireAdminAndAgentConfirmation(t *testing.T) {
+	a, owner, _, admin, server, token := sharedFixture(t)
+	server.Shared.PublicSlots = 10
+	server.Shared.PublicPeers[7] = sharedPeer{UserID: owner.ID, PublicKey: "existing"}
+	a.db.Sessions[server.Name] = server
+	path := "/api/sessions/" + server.Name + "/limits"
+	report := func(body string) string {
+		r := httptest.NewRequest(http.MethodPost, "http://"+a.host+"/api/shared-agent/"+server.Name, strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		a.handler().ServeHTTP(w, r)
+		if w.Code != http.StatusOK {
+			t.Fatal(w.Code)
+		}
+		return a.sharedView(a.db.Sessions[server.Name], admin).LimitsStatus
+	}
+	const next = `{"public_slots":20,"rate_mbps":42.5}`
+	if report("{}") != "upgrade" {
+		t.Fatal("old agent should require upgrade")
+	}
+	if got := dashboardRequest(a, admin.ID, http.MethodPatch, path, next).Code; got != http.StatusConflict {
+		t.Fatal(got)
+	}
+	if report(`{"limits":{"public_slots":10,"rate_mbps":10}}`) != "applied" {
+		t.Fatal("expected current limits")
+	}
+	if got := dashboardRequest(a, owner.ID, http.MethodPatch, path, next).Code; got != http.StatusForbidden {
+		t.Fatal(got)
+	}
+	if got := dashboardRequest(a, admin.ID, http.MethodPatch, path, `{"public_slots":7,"rate_mbps":10}`).Code; got != http.StatusConflict {
+		t.Fatal(got)
+	}
+	if got := dashboardRequest(a, admin.ID, http.MethodPatch, path, next).Code; got != http.StatusNoContent {
+		t.Fatal(got)
+	}
+	if report(`{"limits":{"public_slots":10,"rate_mbps":10}}`) != "pending" {
+		t.Fatal("limits not yet acknowledged")
+	}
+	if report(`{"limits":`+next+`}`) != "applied" || a.db.Sessions[server.Name].Shared.PublicPeers[7].UserID != owner.ID {
+		t.Fatal("limits or peer lost")
+	}
+}
