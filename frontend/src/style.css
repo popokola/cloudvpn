@@ -580,3 +580,13 @@ fieldset { min-width: 0 }
 @media (max-width: 400px) {
   .navigation .nav-button { font-size: .75rem; padding-inline: 1px }
 }
+
+.session-card--public { padding: 14px 16px }
+.session-card--public .session-head { align-items: center; margin-bottom: 4px }
+.session-card--public .session-destination { font-size: 1rem }
+.session-card--public .shared-details { margin-top: 8px }
+.session-card--public .session-actions { margin-top: 8px; align-items: start }
+.session-card--public .session-actions > button { min-height: 34px; padding: 5px 10px; font-size: 0.875rem }
+.session-card--public .session-actions > .fields,
+.session-card--public .session-actions > details { flex-basis: 100%; order: 1 }
+.session-cleanup { margin-top: 12px }

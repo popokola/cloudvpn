@@ -160,6 +160,33 @@ repair_attachment() {
     printf '%s\n' "Installation CloudVPN réparée. Vérifie que le VPS apparaît comme prêt dans le dashboard."
 }
 
+uninstall_attachment() {
+    [[ $1 =~ ^cvpn-[a-z0-9-]+$ && -f $dir/agent.json ]] ||
+        fail "Ce rattachement CloudVPN est absent."
+    python3 - "$dir/agent.json" "$1" <<'PY' || fail "Cette commande correspond à un autre VPS rattaché."
+import json
+import sys
+from urllib.parse import urlsplit
+
+with open(sys.argv[1]) as settings:
+    path = urlsplit(json.load(settings)["url"]).path
+sys.exit(path != "/api/shared-agent/" + sys.argv[2])
+PY
+    systemctl stop "$agent_unit"
+    systemctl stop "$unit"
+    if [[ -f $dir/wan ]]; then
+        /bin/bash "$dir/firewall.sh" down
+    fi
+    if ip link show "$interface" >/dev/null 2>&1; then
+        fail "L’interface CloudVPN est encore active."
+    fi
+    systemctl disable "$agent_unit" "$unit"
+    rm -f -- "$config" "/etc/systemd/system/$agent_unit" "/etc/systemd/system/$firewall_unit"
+    rm -rf -- "$dir"
+    systemctl daemon-reload
+    printf '%s\n' "Installation CloudVPN retirée de ce VPS."
+}
+
 [[ $EUID -eq 0 ]] || fail "L’installateur doit être exécuté avec les droits root."
 command -v apt-get >/dev/null && command -v systemctl >/dev/null && [[ -d /run/systemd/system ]] ||
     fail "Un VPS Debian ou Ubuntu avec systemd est requis."
@@ -169,6 +196,11 @@ exec 9>/run/lock/cloudvpn-attached.lock
 flock -n 9 || fail "Une installation CloudVPN est déjà en cours."
 if [[ ${1:-} == --repair ]]; then
     repair_attachment
+    exit
+fi
+if [[ ${1:-} == --uninstall ]]; then
+    [[ $# -eq 2 ]] || fail "Identifiant du rattachement requis."
+    uninstall_attachment "$2"
     exit
 fi
 [[ $# -eq 0 ]] || fail "Argument d’installation inconnu."
