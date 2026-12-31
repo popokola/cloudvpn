@@ -236,7 +236,7 @@ L’installation crée l’interface WireGuard `cvpn-public` avec le port choisi
 
 Si une ancienne installation échoue sur `/bin/bash: Permission denied` dans le hook `PostUp`, récupère l’installateur mis à jour depuis `/api/attachments/installer` sur ton API CloudVPN en HTTPS. Exécute-le avec `sudo bash ./installateur-cloudvpn.sh --repair` sur le VPS. Il réutilise la clé et le rattachement existants.
 
-**VPN actifs → Détacher le VPS** révoque ses profils et arrête l’interface dédiée au prochain contact de l’agent. Le rattachement dure jusqu’à cette action. CloudVPN laisse la machine chez son hébergeur, et les fichiers d’installation dédiés restent sur le VPS. Une installation détachée peut être rattachée de nouveau avec une nouvelle commande.
+Dans **VPN actifs → Détacher le VPS**, copie la commande SSH de nettoyage et exécute-la sur le VPS, puis confirme le détachement. La commande retire les fichiers, services et règles réseau dédiés à CloudVPN. La confirmation retire le VPS du dashboard et révoque ses profils. Le pare-feu de l’hébergeur reste géré chez le fournisseur.
 
 ## Facturation et expiration
 

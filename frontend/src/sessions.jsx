@@ -63,6 +63,8 @@ function SessionCard({session, location, macImport, reload, admin}) {
   const diagnostic = useMutation();
   const [checkMessage, setCheckMessage] = useState('');
   const [assigning, setAssigning] = useState(false);
+  const [detaching, setDetaching] = useState(false);
+  const copyCleanup = useMutation();
   const addClientButton = useRef(null);
   const clientEmail = useRef(null);
   const assignmentID = 'assign-' + session.name;
@@ -122,7 +124,10 @@ function SessionCard({session, location, macImport, reload, admin}) {
       date.format(new Date(session.expires))].filter(Boolean);
   if (session.ping_ms) details.push(session.ping_ms.toFixed(1) + ' ms mesurées');
 
-  return <Card className="panel session-card" id={'vpn-' + session.name} tabIndex={-1}>
+  const cleanupCommand = session.attached && !awaitingEnrollment && /^cvpn-[a-z0-9-]+$/.test(session.name)
+    ? `(set -e; f=$(mktemp); trap 'rm -f -- "$f"' EXIT; curl -fsS --proto '=https' '${new URL(apiURL('/attachments/installer'), window.location.href).href.replaceAll("'", "%27")}' -o "$f"; if [ "$(id -u)" -eq 0 ]; then bash "$f" --uninstall ${session.name}; else sudo bash "$f" --uninstall ${session.name}; fi)`
+    : '';
+  return <Card className={`panel session-card${shared?.public ? ' session-card--public' : ''}`} id={'vpn-' + session.name} tabIndex={-1}>
     <div className="session-head">
       <h2 className="session-destination">
         <CountryFlag country={location?.Country}/>
@@ -150,7 +155,6 @@ function SessionCard({session, location, macImport, reload, admin}) {
           onClick={() => leave(peer.slot, peer.ref, 'Retirer ' + peer.email + ' de ce VPN et désactiver son profil ?')}>Libérer</Button>
       </li>)}
     </ul>}
-    {admin && shared?.public && <PublicLimits shared={shared} path={path} reload={reload}/>}
     <Feedback message={session.error} error/>
     {canCheck && <p className="hint">{startupHint}</p>}
     {canCheck && <Feedback message={checkMessage}/>}
@@ -197,9 +201,11 @@ function SessionCard({session, location, macImport, reload, admin}) {
           setQR(value => !value);
         })}>{qr ? 'Masquer le QR privé' : 'Afficher le QR privé'}</Button>
       </>}
+      {admin && shared?.public && <PublicLimits shared={shared} path={path} reload={reload}/>}
       {(!shared || admin) && <Button variant={rejected ? 'outline' : 'danger'}
         disabled={session.busy || session.status === 'deleting' || deletion.pending}
         onClick={() => {
+          if (cleanupCommand) { setDetaching(value => !value); return; }
           const message = session.attached ? 'Retirer ce VPS du dashboard et révoquer ses profils CloudVPN ?'
             : shared ? 'Supprimer ce VPS et désactiver tous ses profils VPN ?' : 'Supprimer ce VPS et désactiver son profil VPN ?';
           if (!rejected && !confirm(message)) return;
@@ -209,6 +215,20 @@ function SessionCard({session, location, macImport, reload, admin}) {
           });
         }}>{rejected ? 'Fermer' : session.attached ? 'Détacher le VPS' : 'Supprimer le VPS'}</Button>}
     </div>
+    {detaching && <div className="fields session-cleanup">
+      <p>Exécute cette commande en SSH sur ce VPS pour retirer l’agent, l’interface et le pare-feu CloudVPN. Confirme ensuite pour retirer le VPS de la liste et révoquer ses profils.</p>
+      <textarea className="field attachment-command" aria-label="Commande de nettoyage CloudVPN" readOnly rows={3}
+        value={cleanupCommand} onFocus={event => event.target.select()}/>
+      <div className="session-actions">
+        <Button onClick={() => copyCleanup.run(() => navigator.clipboard.writeText(cleanupCommand), 'Commande copiée.')}>Copier la commande SSH</Button>
+        <Button variant="danger" disabled={deletion.pending} onClick={() => deletion.run(async () => {
+          await api(path, {method: 'DELETE'});
+          reload();
+        })}>Confirmer le détachement</Button>
+        <Button onClick={() => setDetaching(false)}>Annuler</Button>
+      </div>
+      <Feedback {...copyCleanup.notice}/>
+    </div>}
     {assigning && hasSpace && <form className="fields shared-assignment" id={assignmentID}
       aria-labelledby={assignmentID + '-title'} onKeyDown={event => {
         if (event.key === 'Escape' && !membership.pending) {
