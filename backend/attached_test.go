@@ -13,8 +13,20 @@ import (
 )
 
 func TestAttachmentEnrollmentAndDetachment(t *testing.T) {
+	t.Run("local", func(t *testing.T) { testAttachmentEnrollmentAndDetachment(t, false) })
+	t.Run("Turso avec redémarrage", func(t *testing.T) { testAttachmentEnrollmentAndDetachment(t, true) })
+}
+
+func testAttachmentEnrollmentAndDetachment(t *testing.T, useTurso bool) {
+	t.Helper()
 	a, owner, _, admin := testDashboard(t)
 	a.agentOrigin = "https://" + a.host
+	if useTurso {
+		a.turso = &tursoStore{client: localTurso(t)}
+		if _, _, err := a.turso.load(); err != nil {
+			t.Fatal(err)
+		}
+	}
 	const input = `{"label":"VPS externe","ip":"192.0.2.15","port":51821,"public_slots":100,"rate_mbps":8.5}`
 	if got := dashboardRequest(a, owner.ID, http.MethodPost, "/api/attachments", input).Code; got != http.StatusForbidden {
 		t.Fatalf("standard account could register a VPS: %d", got)
@@ -85,8 +97,19 @@ func TestAttachmentEnrollmentAndDetachment(t *testing.T) {
 	if err := json.Unmarshal(successful.Body.Bytes(), &response); err != nil {
 		t.Fatal(err)
 	}
+	if useTurso {
+		restarted := &tursoStore{client: a.turso.client}
+		snapshot, login, err := restarted.load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.db, a.login, a.turso = snapshot, login, restarted
+	}
 	attached := a.db.Sessions[pending.Name]
-	if attached.Shared.EnrollmentHash != "" || attached.ServerPublic != serverKey ||
+	if attached.ServerPublic != serverKey {
+		t.Fatal("enrollment did not preserve the server's WireGuard public key")
+	}
+	if attached.Shared.EnrollmentHash != "" ||
 		attached.Shared.TokenHash != loginKey(response.Settings.Token) || response.Settings.Token == token {
 		t.Fatal("enrollment did not consume the token and issue a distinct agent credential")
 	}

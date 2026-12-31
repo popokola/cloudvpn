@@ -268,7 +268,8 @@ func (t *tursoStore) changes(db store, login map[string]loginSession) []tursoReq
 			client_private_key,client_public_key,created_at,expires_at,check_after,delete_by,automatic,ping_ms,shared_config)
 			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 			ON CONFLICT(name) DO UPDATE SET instance_id=excluded.instance_id,ip_address=excluded.ip_address,
-			status=excluded.status,last_error=excluded.last_error,check_after=excluded.check_after,
+			status=excluded.status,last_error=excluded.last_error,server_public_key=excluded.server_public_key,
+			expires_at=excluded.expires_at,check_after=excluded.check_after,
 			delete_by=excluded.delete_by,ping_ms=excluded.ping_ms,shared_config=excluded.shared_config`,
 			s.Name, s.OwnerID, s.Provider, s.Region, s.DestinationName, s.ID, s.IP, s.Status, s.Error, s.ServerPublic,
 			s.ClientPrivate, s.ClientPublic, dateValue(s.Created), dateValue(s.Expires), dateValue(s.CheckAfter),
