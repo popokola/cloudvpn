@@ -135,6 +135,13 @@ WantedBy=wg-quick@cvpn-public.service
 UNIT
 }
 
+start_services() {
+    systemctl daemon-reload
+    systemctl enable "$agent_unit"
+    systemctl enable --now "$unit"
+    systemctl start "$agent_unit"
+}
+
 repair_attachment() {
     [[ -f $dir/agent.json && -f $dir/agent.py && -f $dir/firewall.sh && -f $config && ! -e $dir/detached ]] ||
         fail "Aucune installation CloudVPN rattachée à réparer."
@@ -149,9 +156,7 @@ repair_attachment() {
         -e '\|^PostDown = /bin/bash /etc/cloudvpn-attached/firewall[.]sh down$|d' \
         "$config"
     install_services
-    systemctl daemon-reload
-    systemctl start "$unit"
-    systemctl start "$agent_unit"
+    start_services
     printf '%s\n' "Installation CloudVPN réparée. Vérifie que le VPS apparaît comme prêt dans le dashboard."
 }
 
@@ -241,8 +246,5 @@ CONF
 
 install_services
 rm -f -- "$dir/detached"
-systemctl daemon-reload
-systemctl enable "$agent_unit"
-systemctl enable --now "$unit"
-systemctl start "$agent_unit"
+start_services
 printf '%s\n' "Installation terminée. CloudVPN attend le premier contact de l’agent. Vérifie que le port UDP $port est accessible."
