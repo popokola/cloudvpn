@@ -1,4 +1,5 @@
 const statuses = {
+  'awaiting-enrollment': ['En attente de la commande SSH', 'busy'],
   creating: ['Création en cours', 'busy'],
   'profile-ready': ['Profil disponible', 'ok'],
   'waiting-handshake': ['En attente de WireGuard', 'busy'],
@@ -10,6 +11,8 @@ const statuses = {
 };
 
 export function vpnStatus(session) {
+  if (session.attached && session.status === 'deleting') return ['Détachement en cours', 'busy'];
+  if (session.attached && session.status === 'cleanup-error') return ['Détachement à confirmer', 'error'];
   if (session.shared && session.status === 'profile-ready') {
     if (session.shared.ready) return ['Prêt', 'ok'];
     if (session.shared.phase === 'agent-offline') return ['Agent déconnecté', 'error'];

@@ -204,6 +204,9 @@ export function NewAccountPage() {
 
 const auditLabels = {
   'create-requested': 'Création demandée',
+  'attach-requested': 'Rattachement demandé',
+  attached: 'VPS rattaché',
+  detached: 'VPS détaché',
   'create-rejected': 'Création refusée',
   created: 'VPS créé',
   deleted: 'VPS supprimé',
