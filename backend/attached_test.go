@@ -139,6 +139,25 @@ func testAttachmentEnrollmentAndDetachment(t *testing.T, useTurso bool) {
 		!strings.Contains(profile.Body.String(), "10.78.0.2/32, fd78::2/128") {
 		t.Fatalf("attached VPN did not issue a profile for its port and subnet: %d", profile.Code)
 	}
+	addressPath := "/api/attachments/" + attached.Name + "/address"
+	const newAddress = `{"ip":"198.51.100.15"}`
+	if got := dashboardRequest(a, owner.ID, http.MethodPatch, addressPath, newAddress).Code; got != http.StatusForbidden {
+		t.Fatalf("member could change the attachment address: %d", got)
+	}
+	if got := dashboardRequest(a, admin.ID, http.MethodPatch, addressPath, `{"ip":"10.0.0.1"}`).Code; got != http.StatusBadRequest {
+		t.Fatalf("private address accepted: %d", got)
+	}
+	if got := dashboardRequest(a, admin.ID, http.MethodPatch, addressPath, newAddress).Code; got != http.StatusNoContent {
+		t.Fatalf("address update returned %d", got)
+	}
+	corrected := dashboardRequest(a, owner.ID, http.MethodGet, path+"/config", "")
+	expected := strings.Replace(profile.Body.String(), "192.0.2.15:51821", "198.51.100.15:51821", 1)
+	if corrected.Code != http.StatusOK || corrected.Body.String() != expected {
+		t.Fatalf("corrected profile did not preserve the slot, keys, and port: %d", corrected.Code)
+	}
+	if got := syncAgent(revision).Code; got != http.StatusOK {
+		t.Fatalf("updating the address invalidated the agent: %d", got)
+	}
 	oldClient := client
 	t.Cleanup(func() { client = oldClient })
 	client = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {

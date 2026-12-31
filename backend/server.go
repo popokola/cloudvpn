@@ -260,6 +260,7 @@ func (a *dashboard) handler() http.Handler {
 	mux.HandleFunc("POST /api/attachments", a.authenticated(true, a.createAttachment))
 	mux.HandleFunc("GET /api/attachments/installer", serveAttachedInstaller)
 	mux.HandleFunc("POST /api/attachments/{name}/enroll", a.enrollAttachment)
+	mux.HandleFunc("PATCH /api/attachments/{name}/address", a.authenticated(true, a.updateAttachmentAddress))
 	mux.HandleFunc("DELETE /api/sessions/{name}", a.authenticated(false, a.stopSession))
 	mux.HandleFunc("PATCH /api/sessions/{name}/limits", a.authenticated(true, a.updatePublicLimits))
 	mux.HandleFunc("GET /api/attachments/agent.py", func(w http.ResponseWriter, _ *http.Request) {
