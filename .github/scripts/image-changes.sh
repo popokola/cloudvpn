@@ -15,7 +15,7 @@ else
       frontend/src/*|frontend/public/*|frontend/Dockerfile|frontend/.dockerignore|frontend/index.html|frontend/nginx.conf|frontend/package.json|frontend/package-lock.json|frontend/vite.config.js)
         web=true ;;
       backend/*_test.go) ;;
-      backend/*.go|backend/shared-agent.py|backend/turso-schema.sql|backend/wireguard-import.applescript|Dockerfile|.dockerignore|go.mod|go.sum)
+      backend/*.go|backend/attached-install.sh|backend/shared-agent.py|backend/turso-schema.sql|backend/wireguard-import.applescript|Dockerfile|.dockerignore|go.mod|go.sum)
         api=true ;;
     esac
   done <<< "$paths"

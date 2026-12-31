@@ -16,6 +16,7 @@ on:
       - 'frontend/vite.config.js'
       - 'backend/*.go'
       - '!backend/*_test.go'
+      - 'backend/attached-install.sh'
       - 'backend/shared-agent.py'
       - 'backend/turso-schema.sql'
       - 'backend/wireguard-import.applescript'
